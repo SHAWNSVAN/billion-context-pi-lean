@@ -28,13 +28,13 @@
 		"LICENSE"
 	],
 	"sideEffects": false,
-	"homepage": "https://github.com/shawnlanxj-maker/billion-context-pi-lean",
+	"homepage": "https://github.com/SHAWNSVAN/billion-context-pi-lean",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/shawnlanxj-maker/billion-context-pi-lean.git"
+		"url": "git+https://github.com/SHAWNSVAN/billion-context-pi-lean.git"
 	},
 	"bugs": {
-		"url": "https://github.com/shawnlanxj-maker/billion-context-pi-lean/issues"
+		"url": "https://github.com/SHAWNSVAN/billion-context-pi-lean/issues"
 	},
 	"engines": {
 		"node": ">=20"

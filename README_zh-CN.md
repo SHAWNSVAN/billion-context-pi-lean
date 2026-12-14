@@ -11,7 +11,7 @@
 v0.1.83（ACP 压缩引擎）→
 [kunkun9527/billion-context-pi-lean](https://github.com/kunkun9527/billion-context-pi-lean)
 （lean 工具面，常驻约 503 token）→
-本 fork（`shawnlanxj-maker`）。
+本 fork（`SHAWNSVAN`）。
 
 工作原理、完整配置参考、token 对比请看
 [kunkun9527 上游 README](https://github.com/kunkun9527/billion-context-pi-lean#readme)
@@ -44,7 +44,7 @@ v0.1.83（ACP 压缩引擎）→
 ## 安装
 
 ```bash
-pi install git:github.com/shawnlanxj-maker/billion-context-pi-lean
+pi install git:github.com/SHAWNSVAN/billion-context-pi-lean
 # 或本地 checkout：
 pi install .
 ```

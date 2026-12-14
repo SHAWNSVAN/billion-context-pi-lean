@@ -11,7 +11,7 @@ My personal fork of a Pi context-compression extension, retuned for
 v0.1.83 (ACP compression engine) →
 [kunkun9527/billion-context-pi-lean](https://github.com/kunkun9527/billion-context-pi-lean)
 (lean tool surface, ~503 always-on tokens) →
-this fork (`shawnlanxj-maker`).
+this fork (`SHAWNSVAN`).
 
 For how it works, full configuration reference, and token benchmarks, see the
 [kunkun9527 upstream README](https://github.com/kunkun9527/billion-context-pi-lean#readme)
@@ -46,7 +46,7 @@ fixes; see [CHANGELOG.md](CHANGELOG.md) for this fork's entries.
 ## Install
 
 ```bash
-pi install git:github.com/shawnlanxj-maker/billion-context-pi-lean
+pi install git:github.com/SHAWNSVAN/billion-context-pi-lean
 # or, from a local checkout:
 pi install .
 ```
