@@ -1,4 +1,4 @@
-import type { ExtensionContext, SessionEntry, SessionMessageEntry } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { type CompressionCore, type CompressionState, type Config, type Prompts } from "acp-kernel";
 import { type AdapterConfig } from "./config.js";
 import { type CompressReasoningConfig } from "./reasoning-drop.js";
@@ -7,7 +7,6 @@ import { entriesToCoreMessages } from "./messages.js";
 import { SessionStateStore } from "./state.js";
 import { ThrottleEpisode } from "./throttle-retry.js";
 import { OverflowEpisode } from "./overflow-selfheal.js";
-type AgentMessage = SessionMessageEntry["message"];
 export interface AcpRuntime {
     core: CompressionCore;
     /** Startup clears turn-local tracking, not learned overflow windows. */
@@ -134,14 +133,6 @@ export interface AcpRuntime {
      *  progress — reset the #250 loop breaker for the next attempt round;
      *  session_shutdown for memory hygiene). Compress does NOT renumber refs. */
     clearDeadCompress(sid: string): void;
-    /** Dedicated summary model ref (`session`, `provider/id`, bare id), or undefined. */
-    getCompressionModelRef(): string | undefined;
-    /** Persist the ref to the global acp.json (null clears) and apply it now. */
-    setCompressionModelRef(value: string | null): Promise<void>;
-    /** Exact transformed messages from the latest provider-bound context pass. */
-    setLastSentMessages(sid: string, messages: AgentMessage[]): void;
-    getLastSentMessages(sid: string): AgentMessage[] | null;
-    dropLastSentMessages(sid: string): void;
     /** Record one turn's FRESH-anchor provider usage sample and report whether
      *  the recent window is stable enough to calibrate the internal estimate
      *  against it (issue #455): >=3 of the last 4 samples agree within a 25%
@@ -174,4 +165,3 @@ export interface AcpRuntime {
 /** Max FAILED compress calls per user turn before the nudge circuit breaker engages. */
 export declare const MAX_COMPRESS_ATTEMPTS = 3;
 export declare function createRuntime(adapter: AdapterConfig): AcpRuntime;
-export {};

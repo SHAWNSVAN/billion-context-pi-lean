@@ -7,7 +7,6 @@ import {
   type ToolDefinition,
   type ToolInfo,
 } from "@earendil-works/pi-coding-agent";
-import type { Api, Context, Message, Model, Tool } from "@earendil-works/pi-ai";
 import type { SessionMessageEntry } from "@earendil-works/pi-coding-agent";
 import type { AcpRuntime } from "./runtime.js";
 import { MAX_COMPRESS_ATTEMPTS } from "./runtime.js";
@@ -15,11 +14,10 @@ import { lastTurnBoundaryId } from "./turn-boundary.js";
 import { debug, logError, logInfo, logThrow, logWarn } from "./log.js";
 import { estimateTokens, collectCoveredMessageIds, measureTurnInputs, adjustedTokenCount } from "./tokens.js";
 import { applyToolPromptOverrides, type ToolPromptOverrides } from "./surface.js";
-import { parseCompressArgs, resolveBoundaries, resolveBlockSpan, viableRanges, formatRanges, type CompressionBlock, type CompressionState, type CompressParseDiagnostics, type CoreMessage, type NudgeDecision } from "acp-kernel";
+import { parseCompressArgs, resolveBlockSpan, viableRanges, formatRanges, type CompressionBlock, type CompressionState, type CompressParseDiagnostics, type NudgeDecision } from "acp-kernel";
 import { countUnicodeEscapes, findUnverifiableUserQuote, sanitizeSummary } from "./summary-sanitize.js";
 import { assertNotAborted } from "./abort.js";
 import { PROXY_STAND_DOWN_MESSAGE } from "./proxy-detect.js";
-import { buildSummarizeSystemPrompt, fitToModel, resolveModel, summarizeChecked, summaryCallMethod, SESSION_MODEL_REF, type ContentPart } from "./compress-model.js";
 
 function formatK(n: number): string {
   return n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n);
@@ -44,25 +42,13 @@ const CompressParams = Type.Object({
     // it in normalizeRanges below.
     Type.String({ description: "JSON-encoded array of ranges — accepted because non-strict-tool providers sometimes stringify array arguments; parsed automatically." }),
   ], { description: "One or more ranges to compress, each with start/end boundaries and a summary. When compressing multiple unrelated ranges in one call, give each its own topic." }),
-  summaryMaxChars: Type.Optional(Type.Number({ description: "Override max summary length (default max: 20000 chars). Use when content is important and needs more detail — don't lose critical info just to fit the limit." })),
+  summaryMaxChars: Type.Optional(Type.Number({ description: "Override max summary length (default max: 60000 chars). Use when content is important and needs more detail — don't lose critical info just to fit the limit." })),
 });
 
 type CompressArgs = Static<typeof CompressParams>;
 
-/** Without a dedicated summary model the main model writes full summaries.
- *  With one, the main model still writes a short but meaningful fallback (kept
- *  verbatim if the dedicated call fails) — never a bare placeholder, which
- *  would become a permanent, useless block summary on failure. */
-function compressDescription(ref: string | undefined): string {
-  if (!ref) {
-    return "Replace older conversation ranges with detailed summaries you write. Single range: compress({ content: [{ startId, endId, summary }] }). Batch: compress({ content: [{ topic, startId, endId, summary }, ...] }) — each entry gets its own summary.";
-  }
-  return (
-    `Replace older conversation ranges. Dedicated summary model ${ref} normally replaces each summary. ` +
-    "Choose the ranges and provide a concise but meaningful 1–2 sentence fallback summary for each range; never use a bare placeholder. " +
-    "Preserve the goal, key decisions, exact paths/versions/errors, current state, and TODOs in that fallback. " +
-    "Example: compress({ content: [{ startId, endId, summary: \"Concise fallback...\" }] })."
-  );
+function compressDescription(): string {
+  return "Replace older conversation ranges with detailed summaries you write. Single range: compress({ content: [{ startId, endId, summary }] }). Batch: compress({ content: [{ topic, startId, endId, summary }, ...] }) — each entry gets its own summary.";
 }
 
 export function makeCompressTool(runtime: AcpRuntime, overrides?: ToolPromptOverrides, pi?: ExtensionAPI): ToolDefinition<typeof CompressParams> {
@@ -70,7 +56,7 @@ export function makeCompressTool(runtime: AcpRuntime, overrides?: ToolPromptOver
     name: "compress",
     label: "Compress",
     description:
-      compressDescription(undefined),
+      compressDescription(),
     promptSnippet: "compress({ content: [{ startId, endId, summary }] }) or batch multiple ranges",
     promptGuidelines: [
       "Each message has an acp tag with its mNNNNN ref, token size, and type. Compress ranges by their refs.",
@@ -86,7 +72,7 @@ export function makeCompressTool(runtime: AcpRuntime, overrides?: ToolPromptOver
       try {
         const release = await runtime.acquireLock(ctx.sessionManager.getSessionId());
         try {
-          result = await handleCompress(params as CompressArgs, runtime, ctx, toolCallId, signal, collectActiveTools(pi), details);
+          result = await handleCompress(params as CompressArgs, runtime, ctx, toolCallId, signal, details);
         } finally {
           release();
         }
@@ -97,43 +83,14 @@ export function makeCompressTool(runtime: AcpRuntime, overrides?: ToolPromptOver
       return { details: details.acpFolded ? details : undefined, content: [{ type: "text", text: result }] };
     },
   }, overrides);
-  // Dynamic description: `/acp compact` can switch the summary model mid-
-  // session, so the text is computed whenever the host reads it.
-  const configuredDescription = overrides?.description;
-  Object.defineProperty(tool, "description", {
-    configurable: true,
-    enumerable: true,
-    get() {
-      const ref = runtime.getCompressionModelRef();
-      if (!ref) return configuredDescription ?? compressDescription(undefined);
-      return `${configuredDescription ? `${configuredDescription} ` : ""}${compressDescription(ref)}`;
-    },
-  });
   return tool;
-}
-
-/** Active tools as pi-ai Tool[] — part of the `session` prefix so the
- *  summary request matches the main request and can reuse its prompt cache.
- *  Best-effort: hosts/mocks without these methods yield []. */
-function collectActiveTools(pi?: ExtensionAPI): Tool[] {
-  if (!pi) return [];
-  try {
-    const active = new Set(pi.getActiveTools());
-    return pi.getAllTools()
-      .filter((t: ToolInfo) => active.has(t.name))
-      .map((t: ToolInfo) => ({ name: t.name, description: t.description, parameters: t.parameters }));
-  } catch {
-    return [];
-  }
 }
 
 type RangeEntry = Static<typeof RangeSpec>;
 
 /** Persisted in the compress toolResult's `details` (never sent to the model).
- *  When a dedicated model writes summaries, the call's arguments hold only the
- *  caller's short fallback, and failed ranges are not folded at all — so the
- *  log alone cannot rebuild the blocks. `acpFolded` records exactly what was
- *  folded; state-rebuild prefers it over the arguments. */
+ *  `acpFolded` records exactly what was folded (incl. refolds whose endpoints
+ *  did not change); state-rebuild prefers it over the arguments. */
 export interface CompressResultDetails {
   acpFolded?: {
     version: 1;
@@ -499,7 +456,7 @@ export function tierReadyHint(state: CompressionState, config: ReturnType<AcpRun
   return "";
 }
 
-async function handleCompress(args: CompressArgs, runtime: AcpRuntime, ctx: ExtensionContext, toolCallId?: string, signal?: AbortSignal, tools: Tool[] = [], detailsOut?: CompressResultDetails): Promise<string> {
+async function handleCompress(args: CompressArgs, runtime: AcpRuntime, ctx: ExtensionContext, toolCallId?: string, signal?: AbortSignal, detailsOut?: CompressResultDetails): Promise<string> {
   assertNotAborted(signal);
   const maybeRanges = normalizeRanges(args);
   // Argument errors throw (not return): pi-agent-core only sets isError:true
@@ -557,27 +514,7 @@ async function handleCompress(args: CompressArgs, runtime: AcpRuntime, ctx: Exte
   const beforeTokens = estimateTokens(messages, collectCoveredMessageIds(state), imageTokens);
   const summaryMaxChars = args.summaryMaxChars;
   const topLevelTopic = args.topic;
-  // Dedicated summary model (#241 port): replace the caller's summaries before
-  // the kernel sees them. Skipped for all-dead calls (nothing will fold).
-  // Failures keep the caller's fallback summary; re-sanitize model output.
-  const dedicated: DedicatedSummaryResult = allDead
-    ? { ranges: sanitizedRanges, note: null, warn: false, failed: [] }
-    : await writeDedicatedSummaries({ ranges: sanitizedRanges, runtime, ctx, messages, state, config, tools, summaryMaxChars, topLevelTopic, signal });
-  assertNotAborted(signal);
-  const failedIdx = new Set(dedicated.failed.map((f) => f.index));
-  if (failedIdx.size > 0 && failedIdx.size === dedicated.ranges.length) {
-    // Thrown, not returned: counts toward the per-turn retry cap, so a
-    // persistently failing summary model cannot loop the main model.
-    throw new Error(
-      `Summary model ${dedicated.modelLabel ?? "?"} failed for every range (${dedicated.failed.map((f) => `${f.span}: ${f.error}`).join("; ")}). ` +
-        "Nothing was compressed — folding with your short fallback would replace the detailed summary. " +
-        "Retry later; if it keeps failing, the user can run /acp compact reset so the main model writes summaries.",
-    );
-  }
-  const finalRanges = dedicated.ranges.filter((_, i) => !failedIdx.has(i)).map((r) => {
-    const s = sanitizeSummary(r.summary);
-    return s.text === r.summary ? r : { ...r, summary: s.text };
-  });
+  const finalRanges = sanitizedRanges;
 
   debug.event("compress-in", {
     sid: ctx.sessionManager.getSessionId(),
@@ -622,7 +559,7 @@ async function handleCompress(args: CompressArgs, runtime: AcpRuntime, ctx: Exte
   }
   await runtime.save(applied.state, ctx);
   const { blocksCreated, tokensCompressed, errors, warnings } = applied.result;
-  if (detailsOut && changedBlocks.length > 0 && dedicated.modelLabel !== undefined) {
+  if (detailsOut && changedBlocks.length > 0) {
     // One request can refold several blocks without changing their endpoints.
     // Record actual changed blocks, excluding failed/skipped ranges entirely.
     detailsOut.acpFolded = {
@@ -706,7 +643,6 @@ async function handleCompress(args: CompressArgs, runtime: AcpRuntime, ctx: Exte
   if (blocksCreated > 0) {
     for (const b of newBlocks) lines.push(summaryFingerprintLine(b.blockId, b.summary));
   }
-  if (dedicated.note) lines.push(`${dedicated.warn ? "⚠️" : "ℹ️"} ${dedicated.note}`);
   if (warnings.length > 0) lines.push("⚠️ " + warnings.map(clarifyProtectedWarning).join("; "));
   if (errors.length > 0) lines.push("Errors: " + errors.join("; "));
   // #420: carry the post-compression snapshot so a same-turn follow-up
@@ -738,246 +674,11 @@ export function clarifyProtectedWarning(warning: string): string {
  *  (the same bar that silences nudges and idle compact) it says to stop. */
 export function remainingRangesHeader(nudge: NudgeDecision | undefined, config: { modelContextLimit: number; nudge: { minPressureBenefitTokens?: number } }): string {
   const remaining = viableRanges(nudge?.compressibleRanges ?? []).reduce((sum, r) => sum + r.tokens, 0);
-  const minBenefit = config.nudge.minPressureBenefitTokens ?? Math.max(5000, Math.round(config.modelContextLimit * 0.01));
+  const minBenefit = config.nudge.minPressureBenefitTokens ?? (config.modelContextLimit >= 500_000 ? 20_000 : Math.max(5000, Math.round(config.modelContextLimit * 0.01)));
   if (remaining < minBenefit) {
     return `Remaining compressible content is small (~${formatK(remaining)} tokens, below the ${formatK(minBenefit)} minimum benefit): another compress call would re-send the history after its range uncached and cost more prompt cache than it saves. Stop compressing unless the user explicitly asks to fold these too; a general request to compress as much as possible is already met. Ranges, for reference only:`;
   }
   return "Remaining compressible ranges (optional; each further compress call re-sends the history after its earliest range uncached, so fold them only if worth it, all in one call; use these refs exactly as listed):";
-}
-
-interface DedicatedSummaryInput {
-  ranges: RangeEntry[];
-  runtime: AcpRuntime;
-  ctx: ExtensionContext;
-  messages: CoreMessage[];
-  state: CompressionState;
-  tools: Tool[];
-  summaryMaxChars?: number;
-  topLevelTopic?: string;
-  config: ReturnType<AcpRuntime["configFor"]>;
-  signal?: AbortSignal;
-}
-
-interface DedicatedSummaryResult {
-  ranges: RangeEntry[];
-  note: string | null;
-  warn: boolean;
-  /** Ranges whose summary call failed. They are NOT folded: a short caller
-   *  fallback would otherwise replace the detailed summary (or, on a refold,
-   *  the earlier blocks' summaries) the dedicated model was meant to write. */
-  failed: Array<{ index: number; span: string; error: string }>;
-  modelLabel?: string;
-}
-
-/** Write each range's summary with the configured dedicated model
- *  (`compressionModelId`). `session` = the active model with the captured
- *  provider-bound prefix (prompt-cache reuse); otherwise a registry model gets
- *  the extracted range transcript. Any per-range failure keeps the caller's
- *  fallback summary, so compression never blocks on the side call. */
-async function writeDedicatedSummaries(input: DedicatedSummaryInput): Promise<DedicatedSummaryResult> {
-  const ref = input.runtime.getCompressionModelRef();
-  const ranges = input.ranges.map((range) => ({ ...range }));
-  if (!ref) return { ranges, note: null, warn: false, failed: [] };
-  const sid = input.ctx.sessionManager.getSessionId();
-  const maxTokens = Math.max(256, Math.ceil((input.summaryMaxChars ?? 20000) / 3));
-  const isSession = ref === SESSION_MODEL_REF;
-
-  let model: Model<Api> | undefined;
-  if (isSession) {
-    model = input.ctx.model as Model<Api> | undefined;
-    if (!model) return { ranges, note: "session summary model unavailable; kept caller-provided fallback summaries", warn: true, failed: [] };
-  } else {
-    let resolved: ReturnType<typeof resolveModel> | undefined;
-    try {
-      resolved = resolveModel(input.ctx.modelRegistry, ref);
-    } catch (e) {
-      logWarn("compress", { sid, event: "compression-model-unresolved", ref, error: e instanceof Error ? e.message : String(e) });
-    }
-    if (!resolved?.model) {
-      if (resolved) logWarn("compress", { sid, event: "compression-model-unresolved", ref, ambiguous: resolved.ambiguous.length });
-      return { ranges, note: `summary model ${ref} is not resolvable; kept caller-provided fallback summaries`, warn: true, failed: [] };
-    }
-    model = resolved.model;
-  }
-  let prefix: Message[] | null = null;
-  if (isSession) {
-    const captured = input.runtime.getLastSentMessages(sid);
-    if (captured) {
-      try { prefix = convertToLlm(captured); } catch { prefix = null; }
-    }
-  }
-  // Setup failures (above, and a host without nested completion) are
-  // configuration problems, not per-call ones: keep folding with the caller's
-  // fallback and warn, rather than stop compressing altogether.
-  const method = summaryCallMethod(model, prefix !== null);
-  if (typeof (input.ctx.modelRegistry as unknown as Record<string, unknown>)[method] !== "function") {
-    return { ranges, note: `host model registry has no ${method}() (needs pi >= 1.x); kept caller-provided fallback summaries`, warn: true, failed: [] };
-  }
-  const sessionSystemPrompt = isSession ? (input.ctx.getSystemPrompt?.() ?? "") : "";
-
-  // Extracted-content path (registry model, and session mode when no prefix
-  // was captured — it always shared this path): summarize exactly what the kernel will fold. A dry run of
-  // applyCompression (it clones state) yields each range's block after pair
-  // expansion, protected-zone exclusion and integrity withdrawals — a bare
-  // ref slice would hand the model a tool result without the call that says
-  // what it is, while the kernel still folds that call.
-  const planned = prefix ? new Map<number, CompressionBlock>() : plannedFolds(input, ranges);
-  let used = 0;
-  const failed: DedicatedSummaryResult["failed"] = [];
-  for (const [index, range] of ranges.entries()) {
-    if (input.signal?.aborted) break;
-    const topic = range.topic ?? input.topLevelTopic;
-    try {
-      let context: Context;
-      if (prefix) {
-        context = { systemPrompt: sessionSystemPrompt, messages: [...prefix, { role: "user", content: buildRangeInstruction(range, topic), timestamp: Date.now() }], tools: input.tools };
-      } else {
-        const block = planned.get(index);
-        const extracted = block ? foldedContent(input.messages, input.state, block) : extractRangeContent(input.messages, input.state, range.startId, range.endId);
-        if (!extracted) continue;
-        const instruction = buildRangeInstruction(range, topic, range.summary);
-        context = {
-          systemPrompt: buildSummarizeSystemPrompt(input.runtime.prompts, topic),
-          messages: [{ role: "user", content: `${instruction}\n\n<content>\n${fitToModel(extracted, model, maxTokens)}\n</content>`, timestamp: Date.now() }],
-        };
-      }
-      const span = `${range.startId}..${range.endId}`;
-      range.summary = await summarizeChecked(input.ctx, model, context, maxTokens, input.signal, (text, kind) =>
-        logWarn("compress", { sid, event: kind === "planning" ? "summary-planning-leak" : "summary-transcript-echo", ref, span, text, action: "retry" }), method);
-      used += 1;
-    } catch (e) {
-      const error = e instanceof Error ? e.message : String(e);
-      logWarn("compress", { sid, event: "compression-model-failed", ref, span: `${range.startId}..${range.endId}`, error });
-      failed.push({ index, span: `${range.startId}..${range.endId}`, error });
-    }
-  }
-
-  const label = `${model.provider}/${model.id}`;
-  const fallbackKept = ranges.length - used - failed.length;
-  const mode = isSession ? (prefix ? ", shared prefix" : ", extracted content") : "";
-  const parts: string[] = [];
-  if (used > 0) parts.push(`summaries written by ${isSession ? "session model " : ""}${label} (${used}/${ranges.length}${mode})`);
-  if (failed.length > 0) {
-    parts.push(`NOT compressed — summary model ${label} failed for ${failed.map((f) => `${f.span} (${f.error})`).join(", ")}; retry ${failed.length === 1 ? "that range" : "those ranges"} later`);
-  }
-  if (fallbackKept > 0) parts.push(`caller fallbacks kept for ${fallbackKept} range(s) with no extractable content`);
-  return {
-    ranges,
-    note: parts.length > 0 ? parts.join("; ") : null,
-    warn: failed.length > 0 || fallbackKept > 0,
-    failed,
-    modelLabel: label,
-  };
-}
-
-function buildRangeInstruction(range: RangeEntry, topic: string | undefined, callerNote?: string): string {
-  return (
-    `Write the single detailed summary replacing ${range.startId} through ${range.endId}.` +
-    (topic ? ` Topic: ${topic}.` : "") +
-    " Follow the compression rules in the system prompt. Output only the summary text." +
-    (callerNote?.trim() ? `\n\n<caller_note>\n${callerNote.trim()}\n</caller_note>` : "")
-  );
-}
-
-/** Dry-run the kernel fold for every range at once (same messages, state and
- *  config as the real apply, so the same protected zone and pairing) and map
- *  each range to the NEW block it would create. Refolds and failed ranges map
- *  to nothing; their callers fall back to the ref-slice extraction. */
-function plannedFolds(input: DedicatedSummaryInput, ranges: RangeEntry[]): Map<number, CompressionBlock> {
-  const planned = new Map<number, CompressionBlock>();
-  try {
-    const existing = new Set(input.state.blocks.map((b) => b.blockId));
-    const dry = input.runtime.core.applyCompression({
-      // Placeholder summary of exactly the minimum length: the fold must not
-      // depend on the caller's fallback length (the real apply uses the
-      // dedicated model's summary, which a short fallback would not predict).
-      ranges: ranges.map((r) => ({ startRef: r.startId, endRef: r.endId, summary: "p".repeat(Math.max(1, input.config.compress.minSummaryLength)), topic: r.topic ?? input.topLevelTopic })),
-      messages: input.messages,
-      state: input.state,
-      config: input.config,
-    });
-    const created = dry.state.blocks.filter((b) => !existing.has(b.blockId));
-    ranges.forEach((r, i) => {
-      const block = created.find((b) => b.startRef === r.startId && b.endRef === r.endId);
-      if (block) planned.set(i, block);
-    });
-  } catch {
-    // Planning is advisory: the real apply reports its own errors.
-  }
-  return planned;
-}
-
-/** Transcript of exactly what `block` folds, in message order: its direct
- *  messages raw, each consumed block once as a pinned earlier summary. */
-function foldedContent(messages: CoreMessage[], state: CompressionState, block: CompressionBlock): ContentPart[] | null {
-  const direct = new Set(block.directMessageIds);
-  const owner = new Map<string, CompressionBlock>();
-  for (const id of block.directBlockIds) {
-    const consumed = state.blocks.find((b) => b.blockId === id);
-    if (!consumed) continue;
-    for (const mid of consumed.effectiveMessageIds) owner.set(mid, consumed);
-    owner.set(`acp_summary_${consumed.blockId}`, consumed);
-  }
-  const emitted = new Set<string>();
-  const parts: ContentPart[] = [];
-  const pin = (b: CompressionBlock) => {
-    if (emitted.has(b.blockId)) return;
-    emitted.add(b.blockId);
-    parts.push({ text: `[earlier summary ${b.blockId}${b.topic ? ` \u2014 ${b.topic}` : ""}]\n${b.summary}`, pinned: true });
-  };
-  for (const message of messages) {
-    if (direct.has(message.id)) parts.push({ text: formatCoreMessage(message) });
-    else {
-      const consumed = owner.get(message.id);
-      if (consumed) pin(consumed);
-    }
-  }
-  for (const b of new Set(owner.values())) pin(b);
-  return parts.length ? parts : null;
-}
-
-function formatCoreMessage(message: CoreMessage): string {
-  const text = message.text ?? "";
-  if (message.contentType === "tool-call") return `[${message.role}:${message.toolName ?? "tool"} call] ${text}`;
-  if (message.contentType === "tool-result") return `[${message.role}:${message.toolName ?? "tool"} result] ${text}`;
-  return `[${message.role}] ${text}`;
-}
-
-/** Transcript of [startId, endId] as the main model sees it; null when the
- *  range cannot resolve. Messages already folded into an active block (and
- *  the kernel's `acp_summary_<blockId>` message standing in for them) are
- *  rendered as that block's summary once, as a pinned part — re-folding a
- *  range over existing blocks (m00195..m01254 over b19+b20) would otherwise
- *  ship 1M+ raw chars, or leave earlier summaries exposed to head/tail
- *  truncation. */
-function extractRangeContent(messages: CoreMessage[], state: CompressionState, startId: string, endId: string): ContentPart[] | null {
-  try {
-    const range = resolveBoundaries({ startRef: startId, endRef: endId, messages, state });
-    const slice = messages.slice(range.startIndex, range.endIndex + 1);
-    const owner = new Map<string, CompressionBlock>();
-    for (const block of state.blocks) {
-      if (!block.active) continue;
-      for (const id of block.effectiveMessageIds) owner.set(id, block);
-      // `messages` is the kernel's pruned output: a folded block appears as
-      // its synthetic summary message, not as the messages it covers.
-      owner.set(`acp_summary_${block.blockId}`, block);
-    }
-    const emitted = new Set<string>();
-    const parts: ContentPart[] = [];
-    for (const message of slice) {
-      const block = owner.get(message.id);
-      if (!block) {
-        parts.push({ text: formatCoreMessage(message) });
-        continue;
-      }
-      if (emitted.has(block.blockId)) continue;
-      emitted.add(block.blockId);
-      parts.push({ text: `[earlier summary ${block.blockId}${block.topic ? ` \u2014 ${block.topic}` : ""}]\n${block.summary}`, pinned: true });
-    }
-    return parts.length ? parts : null;
-  } catch {
-    return null;
-  }
 }
 
 type AgentMessage = SessionMessageEntry["message"];

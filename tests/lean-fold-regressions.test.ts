@@ -104,17 +104,12 @@ test("truncation: latest-user protection and its alternate clips survive the nex
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-for (const dedicated of [false, true]) test(`#3953: real compress/context ${dedicated ? "with dedicated summary dry-run" : "with caller summary"} keeps question before answers`, async () => {
+test("#3953: real compress/context with caller summary keeps question before answers", async () => {
   const dir = await mkdtemp(join(tmpdir(), "lean-fold-"));
   try {
     const entries = Array.from({ length: 10 }, (_, i) => entry(`p${i + 1}`, i + 1 > 7 ? "assistant" : i % 2 ? "assistant" : "user", `body ${i + 1} `.repeat(120)));
     const file = join(dir, "session.jsonl");
-    const h = harness(entries, file, { preserveRecentMessages: 1, coreOverrides: { preserveRecentTokens: 0 }, ...(dedicated ? { compressionModelId: "test/summary" } : {}) });
-    const prompts: string[] = [];
-    if (dedicated) {
-      const model = { provider: "test", id: "summary", contextWindow: 200000, maxTokens: 8000 };
-      h.ctx.modelRegistry = { getAll: () => [model], find: () => model, complete: async (_m: any, context: any) => { prompts.push(JSON.stringify(context.messages)); return { role: "assistant", content: [{ type: "text", text: summary }], stopReason: "stop" }; } };
-    }
+    const h = harness(entries, file, { preserveRecentMessages: 1, coreOverrides: { preserveRecentTokens: 0 } });
     await h.context();
     const out = await h.tools.find(t => t.name === "compress").execute("compress", { content: [{ startId: "m00002", endId: "m00009", summary }] }, undefined, undefined, h.ctx);
     assert.match(textOf(out), /blocks: b\d+=/);
@@ -130,10 +125,5 @@ for (const dedicated of [false, true]) test(`#3953: real compress/context ${dedi
     const visible = (await h.context()).map(textOf).join("\n");
     assert.ok(visible.indexOf("body 7 ") < visible.indexOf("body 8 "));
     for (const i of [7, 8, 9]) assert.ok(visible.includes(`body ${i} `), `body ${i} stays visible`);
-    if (dedicated) {
-      assert.equal(prompts.length, 1);
-      assert.ok(prompts[0]!.includes("body 2 "));
-      for (const i of [7, 8, 9]) assert.ok(!prompts[0]!.includes(`body ${i} `), "summary input equals actual folded prefix");
-    }
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

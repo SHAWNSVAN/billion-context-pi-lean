@@ -36,7 +36,6 @@ export interface UserAcpConfig {
   nudgeSections?: NudgeSectionsConfig;
   toolPrompts?: ToolPromptsConfig;
   rules?: boolean;
-  compressionModelId?: string;
 }
 
 /** Read global + project acp.json, project overrides global. Returns {} on any
@@ -137,7 +136,7 @@ const KNOWN = new Set([
   "repetitionGuard", "degenerationGuard",
   "prompts", "acknowledgePromptsRisk",
   "promptSections", "nudgeSections", "toolPrompts",
-  "rules", "compressionModelId",
+  "rules",
 ]);
 
 function pickKnown(parsed: Record<string, unknown>): UserAcpConfig {
@@ -221,17 +220,6 @@ function cleanProtectionList(key: string, value: unknown): string[] | undefined 
     return undefined;
   }
   return value.map((v) => v.trim());
-}
-
-/** Persist compressionModelId in the GLOBAL acp.json while preserving every
- *  other key (#241 port, `/acp compact`). null removes it. Project-level
- *  acp.json still overrides the global value. A present-but-unparseable file
- *  is never overwritten. */
-export async function saveCompressionModelId(value: string | null): Promise<void> {
-  await updateGlobalAcpConfig((current) => {
-    if (value === null) delete current.compressionModelId;
-    else current.compressionModelId = value;
-  });
 }
 
 let globalWriteQueue: Promise<unknown> = Promise.resolve();

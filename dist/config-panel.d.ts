@@ -1,5 +1,4 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { type Component } from "@earendil-works/pi-tui";
 import type { AdapterConfig } from "./config.js";
 import { type IdleCompactHandle } from "./idle-compact.js";
 import type { AcpRuntime } from "./runtime.js";
@@ -44,8 +43,8 @@ export declare function parseCustomValue(item: PanelItem, text: string): {
 } | {
     error: string;
 };
-/** Order = importance: summary model and idle compact first, per-model
- *  compression next, debug last. */
+/** Order = importance: idle compact first, per-model compression next,
+ *  debug last. */
 export declare const PANEL_ITEMS: PanelItem[];
 export declare function panelItemsFor(scope: PanelScope): PanelItem[];
 /** Apply one panel change to a parsed acp.json object (mutates). */
@@ -64,18 +63,4 @@ export declare function makeConfigCommand(runtime: AcpRuntime, idle: IdleCompact
         handler: (_args: string, ctx: ExtensionCommandContext) => Promise<void>;
     };
 };
-/** Model picker for the summary-model submenu: typing filters (fuzzy, like
- *  Pi's own pickers), arrows move, Enter picks, Esc goes back. */
-export declare class SearchableList implements Component {
-    private readonly choices;
-    private readonly close;
-    private readonly dim;
-    private readonly input;
-    private list;
-    constructor(choices: string[], current: string, close: (value?: string) => void, dim: (text: string) => string);
-    private rebuild;
-    render(width: number): string[];
-    invalidate(): void;
-    handleInput(data: string): void;
-}
 export {};

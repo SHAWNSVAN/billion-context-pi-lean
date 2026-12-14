@@ -24,10 +24,8 @@ type CompressArgs = Static<typeof CompressParams>;
 export declare function makeCompressTool(runtime: AcpRuntime, overrides?: ToolPromptOverrides, pi?: ExtensionAPI): ToolDefinition<typeof CompressParams>;
 type RangeEntry = Static<typeof RangeSpec>;
 /** Persisted in the compress toolResult's `details` (never sent to the model).
- *  When a dedicated model writes summaries, the call's arguments hold only the
- *  caller's short fallback, and failed ranges are not folded at all — so the
- *  log alone cannot rebuild the blocks. `acpFolded` records exactly what was
- *  folded; state-rebuild prefers it over the arguments. */
+ *  `acpFolded` records exactly what was folded (incl. refolds whose endpoints
+ *  did not change); state-rebuild prefers it over the arguments. */
 export interface CompressResultDetails {
     acpFolded?: {
         version: 1;

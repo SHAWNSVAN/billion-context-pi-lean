@@ -229,15 +229,13 @@ test("keeps compress direct, retains concise critical descriptions, and rewrites
   // details hold the recorded fold used to rebuild state: never rewritten.
   assert.equal(result.details.acpFolded.ranges[0].summary, "Run acp_status, then use search_context or decompress to retrieve details.");
 });
-test("dedicated model: compress declaration stays constant and the per-turn prompt carries the fallback rule", async () => {
+test("compress declaration stays constant and no dedicated-model rule is injected", async () => {
   const pi = createPi();
   const upstream = (target) => {
     target.registerTool({
       name: "compress",
       label: "compress",
-      get description() {
-        return "Dedicated summary model example/cheap-model normally replaces each summary.";
-      },
+      description: "Replace ranges.",
       parameters: structuredClone(schemas.compress),
       async execute() { return { content: [{ type: "text", text: "ok" }] }; },
     });
@@ -247,63 +245,10 @@ test("dedicated model: compress declaration stays constant and the per-turn prom
     target.on("before_agent_start", () => ({ systemPrompt: "upstream prompt must be suppressed" }));
   };
   createLeanAcpExtension(upstream)(pi);
-  const description = getTool(pi, "compress").description;
-  // Same declaration as without a dedicated model, so a Pi re-snapshot after
-  // acp.json loads never re-declares compress (that reorders tools and breaks the cache).
-  assert.equal(description, "Replace consumed conversation ranges with self-contained summaries using mNNNNN or bN refs.");
-  assert.doesNotMatch(description, /bare placeholder|summary: "compressed"/i);
-  const result = await getTool(pi, "compress").execute("c1", {}, undefined, undefined, {});
-  assert.equal(result.content[0].text, "ok", "no completion hint when nothing was folded");
-
-  // Pi snapshots tool descriptions before acp.json loads, so the per-turn
-  // prompt carries the dedicated-model fallback rule.
+  assert.equal(getTool(pi, "compress").description, "Replace consumed conversation ranges with self-contained summaries using mNNNNN or bN refs.");
   const [hook] = pi.handlers.get("before_agent_start");
   const prompt = (await hook({ systemPrompt: "base prompt" })).systemPrompt;
-  assert.match(prompt, /dedicated model writes compress summaries: give each range only a 1-2 sentence fallback/);
-});
-
-test("per-turn dedicated-model rule follows the live upstream description, not a registration snapshot", async () => {
-  const serviceKey = Symbol.for("@local/pi-collapsed-tools.display-service.v1");
-  const previous = globalThis[serviceKey];
-  // Mirrors pi-collapsed-tools: the decorated tool is a spread snapshot.
-  globalThis[serviceKey] = { version: 1, decorate: (tool) => ({ ...tool }) };
-  let dedicated = false;
-  try {
-    const pi = createPi();
-    const upstream = (target) => {
-      target.registerTool({
-        name: "compress",
-        label: "compress",
-        get description() {
-          return dedicated ? "Dedicated summary model example/cheap-model normally replaces each summary." : "Replace ranges.";
-        },
-        parameters: structuredClone(schemas.compress),
-        async execute() { return { content: [{ type: "text", text: "ok" }] }; },
-      });
-      for (const name of ["decompress", "search_context", "acp_status"]) {
-        target.registerTool({ name, description: name, parameters: structuredClone(schemas[name]), async execute() {} });
-      }
-      target.on("before_agent_start", () => ({ systemPrompt: "upstream prompt must be suppressed" }));
-    };
-    createLeanAcpExtension(upstream)(pi);
-    const [hook] = pi.handlers.get("before_agent_start");
-    const turn = async () => (await hook({ systemPrompt: "base prompt" })).systemPrompt;
-    const rule = /dedicated model writes compress summaries/;
-    const declared = () => getTool(pi, "compress").description;
-    const atRegistration = declared();
-
-    assert.doesNotMatch(await turn(), rule, "off at registration");
-    dedicated = true; // acp.json loads after registration (session_start)
-    assert.match(await turn(), rule, "enabled after registration");
-    // A re-snapshot after config load must see the same declaration, or Pi
-    // re-declares compress at the end of the tool list and the cache prefix breaks.
-    assert.equal(declared(), atRegistration, "compress declaration stays stable across config load");
-    dedicated = false;
-    assert.doesNotMatch(await turn(), rule, "disabled again mid-session");
-  } finally {
-    if (previous === undefined) delete globalThis[serviceKey];
-    else globalThis[serviceKey] = previous;
-  }
+  assert.doesNotMatch(prompt, /dedicated model/i);
 });
 
 test("routes all four low-frequency operations with original args and execution context", async () => {

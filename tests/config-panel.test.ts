@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
-import { PANEL_ITEMS, SearchableList, applyPanelValue, makeConfigCommand, panelDisplay, panelItemsFor, parseCustomValue, readPanelValue } from "../src/config-panel.js";
+import { PANEL_ITEMS, applyPanelValue, makeConfigCommand, panelDisplay, panelItemsFor, parseCustomValue, readPanelValue } from "../src/config-panel.js";
 import { userConfigPath } from "../src/config-dir.js";
 import { updateGlobalAcpConfig } from "../src/user-config.js";
 import { createRuntime } from "../src/runtime.js";
@@ -12,7 +12,7 @@ import { initTheme } from "@earendil-works/pi-coding-agent";
 const scope = { provider: "cliproxyapi", modelId: "claude-opus-5-5" };
 
 test("applyPanelValue: idle settings, per-model compress keys, inherit prunes", () => {
-  const raw: Record<string, any> = { idleCompact: true, compressionModelId: "openai/gpt-6-luna" };
+  const raw: Record<string, any> = { idleCompact: true };
   applyPanelValue(raw, "idleMinutes", "20", scope);
   assert.deepEqual(raw.idleCompact, { enabled: true, idleMinutes: 20 });
   applyPanelValue(raw, "idleEnabled", "off", scope);
@@ -25,8 +25,6 @@ test("applyPanelValue: idle settings, per-model compress keys, inherit prunes", 
   applyPanelValue(raw, "maxContextLimit", "inherit", scope);
   assert.equal(raw.compress, undefined, "empty provider/model objects are pruned");
 
-  applyPanelValue(raw, "compressionModelId", "main model", scope);
-  assert.equal("compressionModelId" in raw, false);
 });
 
 test("model idle items write compress.providers.<p>.models.<id>.idleCompact; inherit prunes", () => {
@@ -79,9 +77,8 @@ test("readPanelValue shows effective values and defaults", () => {
   assert.equal(readPanelValue(adapter, "nudgeGrowthTokens", scope), "100K");
   assert.equal(readPanelValue(adapter, "maxContextLimit", scope), "45%");
   assert.equal(readPanelValue(adapter, "minPressureBenefitTokens", scope), "inherit");
-  assert.equal(readPanelValue(adapter, "compressionModelId", scope), "main model");
-  assert.equal(readPanelValue(adapter, "preserveRecentMessages", scope), "5");
-  assert.equal(readPanelValue(adapter, "preserveRecentTokens", scope), "5K");
+  assert.equal(readPanelValue(adapter, "preserveRecentMessages", scope), "20");
+  assert.equal(readPanelValue(adapter, "preserveRecentTokens", scope), "50K");
   assert.equal(readPanelValue({ preserveRecentMessages: 0, preserveRecentTokens: 0 }, "preserveRecentTokens", scope), "0");
 });
 
@@ -169,8 +166,8 @@ test("concurrent updateGlobalAcpConfig calls do not drop each other", async () =
   await rm(file, { force: true });
 });
 
-test("panel order puts summary model and idle compact first; idle minutes locks while idle compact is off", () => {
-  assert.deepEqual(PANEL_ITEMS.slice(0, 3).map((i) => i.id), ["compressionModelId", "idleEnabled", "idleMinutes"]);
+test("panel order puts idle compact first; idle minutes locks while idle compact is off", () => {
+  assert.deepEqual(PANEL_ITEMS.slice(0, 2).map((i) => i.id), ["idleEnabled", "idleMinutes"]);
   assert.equal(PANEL_ITEMS.at(-1)!.id, "debug");
   const minutes = PANEL_ITEMS.find((i) => i.id === "idleMinutes")!;
   const off = panelDisplay(minutes, { idleCompact: { enabled: false, idleMinutes: 20 } } as any, scope);
@@ -179,23 +176,6 @@ test("panel order puts summary model and idle compact first; idle minutes locks 
   assert.equal(on.currentValue, "20", "stored minutes come back when the switch is on");
   assert.equal(on.locked, false);
   assert.ok(on.values!.includes("29"));
-});
-
-test("summary-model picker: typing filters fuzzily, Enter picks, Esc goes back", () => {
-  initTheme("dark");
-  const choices = ["main model", "session", "openai/gpt-6-luna", "openai/gpt-6.1-sol", "cliproxyapi/claude-opus-5-5"];
-  const picked: (string | undefined)[] = [];
-  const list = new SearchableList(choices, "session", (v) => picked.push(v), (t) => t);
-  for (const ch of "opus") list.handleInput(ch);
-  const shown = list.render(80).join("\n");
-  assert.match(shown, /claude-opus-5-5/);
-  assert.doesNotMatch(shown, /gpt-6-luna/);
-  list.handleInput("\r");
-  assert.deepEqual(picked, ["cliproxyapi/claude-opus-5-5"]);
-
-  const back = new SearchableList(choices, "session", (v) => picked.push(v), (t) => t);
-  back.handleInput("\x1b");
-  assert.deepEqual(picked, ["cliproxyapi/claude-opus-5-5", undefined]);
 });
 
 test("parseCustomValue: whole numbers in the panel range, in the presets' format", () => {
@@ -259,26 +239,26 @@ test("/acp-config: ←→ step through presets, typing a number edits the value 
   const RIGHT = "\x1b[C";
   const LEFT = "\x1b[D";
   assert.match(plain(), /←→ or Enter\/Space to change · type a number for your own/);
-  component.handleInput("\x1b[B"); // idle compact (an on/off switch): ←→ toggles it too
+  // idle compact is the first item (an on/off switch): ←→ toggles it too
   component.handleInput(RIGHT);
   await savedRaw((raw) => raw.idleCompact?.enabled === true, "idle compact on");
   const ids = panelItemsFor(scope).map((i) => i.id);
   for (let i = ids.indexOf("idleEnabled"); i < ids.indexOf("preserveRecentMessages"); i++) component.handleInput("\x1b[B");
   assert.match(plain(), /Or type your own: 0–200 messages\./);
   component.handleInput(RIGHT);
-  await saved(8);
+  await saved(30);
   component.handleInput(LEFT);
   component.handleInput(LEFT);
-  await saved(3);
+  await saved(10);
   component.handleInput("\r"); // Enter still steps forward
-  await saved(5);
+  await saved(20);
   for (const key of ["9", "9", "9"]) component.handleInput(key);
   assert.match(plain(), /Recent messages\s+999▏/, "typing edits in place");
   assert.match(plain(), /Enter to save · Backspace to edit · Esc to cancel/);
   component.handleInput("\r");
   assert.match(plain(), /Out of range: 0–200 messages\./, "an out-of-range value stays in the editor");
   component.handleInput("\x1b"); // Esc restores the old value, nothing saved
-  assert.match(plain(), /Recent messages\s+5(?!▏)/);
+  assert.match(plain(), /Recent messages\s+20(?!▏)/);
   assert.doesNotMatch(plain(), /Out of range/);
   for (const key of ["3", "4", "\x7f", "3", "\r"]) component.handleInput(key);
   await saved(33);
@@ -286,13 +266,13 @@ test("/acp-config: ←→ step through presets, typing a number edits the value 
   component.handleInput(RIGHT); // the typed value joined the presets as the last one; → wraps to the first
   await saved(0);
   component.handleInput(LEFT); // a typed value stays in the cycle only while it is the current one
-  await saved(20);
+  await saved(50);
   component.handleInput("1");
   component.handleInput("\x1b[A"); // moving away cancels the edit
   assert.doesNotMatch(plain(), /▏/);
   assert.deepEqual(notices, []);
   await runtime.reloadConfig(dirname(file)); // reloads run in order: the save's own reload has finished
-  assert.equal(runtime.adapter.preserveRecentMessages, 20);
+  assert.equal(runtime.adapter.preserveRecentMessages, 50);
   await rm(file, { force: true });
 });
 
@@ -324,9 +304,8 @@ test("/acp-config panel renders, toggles a setting, and saves it to the global a
   assert.match(lines, /cliproxyapi\/claude-opus-5-5/);
   const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
   assert.match(plain(lines), /Idle minutes\s+off/, "minutes locked while idle compact is off");
-  assert.match(plain(lines), /\n\s*Default: main model\./, "the selected item's default sits on its own line");
-  component.handleInput("\x1b[B"); // down: summary model → idle compact
-  component.handleInput("\x1b[B"); // down: idle minutes (locked)
+  assert.match(plain(lines), /\n\s*Default: off\./, "the selected item's default sits on its own line");
+  component.handleInput("\x1b[B"); // down: idle compact → idle minutes (locked)
   component.handleInput("\r"); // no-op while locked
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(rearmed, 0);

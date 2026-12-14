@@ -5,3 +5,14 @@ export declare function createAcpExtension(adapter?: AdapterConfig): ExtensionFa
 declare const _default: ExtensionFactory;
 export default _default;
 export declare function formatNudgeRecord(nudge: NudgeDecision, emergency: boolean): string;
+/** Hard-floor predicate: true when a soft growth-band nudge must be
+ *  suppressed because usage is below minNudgeUsagePct. Pressure-band
+ *  nudges (usage >= maxContextLimitPct, even if the floor is set higher)
+ *  and emergency nudges always pass. */
+export declare function isBelowNudgeFloor(nudge: {
+    shouldInject?: boolean;
+    contextUsage: number;
+    breakdown?: {
+        emergencyOverride?: number;
+    };
+} | undefined, maxContextLimitPct: number, minNudgeUsagePct: unknown): boolean;

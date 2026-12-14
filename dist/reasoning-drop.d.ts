@@ -33,7 +33,7 @@ export declare function resolveReasoningDrop(cfg?: CompressReasoningConfig): Req
  *  from the model's configured origin/name so the request-time drop pass stands
  *  down. Mirrors the proxy-side billion-context#690 detector, adapted to pi's
  *  signal sources: the in-process adapter does not own the HTTP layer, so there
- *  is no learn-on-400 self-heal here — see CONFIGURATION.md for the manual
+ *  is no learn-on-400 self-heal here — see upstream CONFIGURATION.md (kunkun9527/billion-context-pi-lean) for the manual
  *  `drop:false` escape hatch (GLM-thinking / QwQ / self-hosted mirrors). */
 export declare function isStrictReasoningEcho(provider?: string, baseUrl?: string): boolean;
 /** [#361] Force the drop pass off on a strict-echo upstream so its reasoning

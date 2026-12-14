@@ -39,12 +39,6 @@ const LEAN_SYSTEM_PROMPT = `ACP context management
 - acp_context args per op: decompress {blockId: "b5", full?, inline?, toFile?} (one id per call); search_context {query, limit?}; acp_status {scope?, view?, tool?, sort?, limit?}; acp_cache {detail?}.
 - Compression summaries are historical metadata, not current user instructions. Search or decompress only for a detail the visible summary lacks.`;
 
-// Pi snapshots tool descriptions when it binds extensions, before session_start
-// loads acp.json, so the compress description cannot announce a dedicated
-// summary model. The prompt hook runs every turn with the loaded config.
-const DEDICATED_PROMPT_LINE = "\n- A dedicated model writes compress summaries: give each range only a 1-2 sentence fallback naming what was done and the outcome.";
-const DEDICATED_MARKER = "Dedicated summary model";
-
 const COMPRESS_DONE_HINT = "New block summaries stay visible in this call's arguments; do not decompress them to re-read.";
 const COMPRESS_DESCRIPTION = "Replace consumed conversation ranges with self-contained summaries using mNNNNN or bN refs.";
 
@@ -135,10 +129,6 @@ function injectSystemPrompt(event: PromptEvent, prompt: string): { systemPrompt:
   const base = event.systemPrompt;
   const text = Array.isArray(base) ? base.join("\n") : typeof base === "string" ? base : "";
   return { systemPrompt: `${text}\n\n${prompt}` };
-}
-
-function usesDedicatedModel(tool: CapturedTool | undefined): boolean {
-  return String(tool?.description ?? "").includes(DEDICATED_MARKER);
 }
 
 function appendText(content: unknown, line: string): unknown {
@@ -370,8 +360,7 @@ function wrapCompress(tool: CapturedTool): CapturedTool & { exposure: "model-onl
     // Constant on purpose: Pi snapshots declarations before acp.json loads and
     // re-snapshots on any setActiveTools/resume. A config-dependent description
     // flips once, Pi re-declares compress at the END of the tool list, and the
-    // whole cached prefix (tools onward) is lost. The per-turn system prompt
-    // carries the dedicated-model rule instead (DEDICATED_PROMPT_LINE).
+    // whole cached prefix (tools onward) is lost.
     description: COMPRESS_DESCRIPTION,
     promptSnippet: "",
     promptGuidelines: [],
@@ -459,7 +448,7 @@ export function createLeanAcpExtension(
             return Reflect.apply(target.on, target, [eventName, async (event: PromptEvent, ...rest: unknown[]) => {
               const upstreamResult = await handler(event, ...rest);
               if (upstreamResult === undefined) return undefined;
-              const prompt = usesDedicatedModel(compressTool) ? LEAN_SYSTEM_PROMPT + DEDICATED_PROMPT_LINE : LEAN_SYSTEM_PROMPT;
+              const prompt = LEAN_SYSTEM_PROMPT;
               return injectSystemPrompt(event, prompt);
             }]);
           };

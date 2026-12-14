@@ -13,18 +13,25 @@ import type { NudgeSectionsConfig, ToolPromptsConfig } from "./surface.js";
 export interface CompressSettings {
   /** Context usage percentage that triggers forced compression nudges
    *  (bypasses growth-gate + cadence). Accepts a ratio (0.75) or percent
-   *  string ("75%"). Default: 0.75. Maps to kernel nudge.maxContextLimitPct. */
+   *  string ("65%"). Default: 0.65. Maps to kernel nudge.maxContextLimitPct. */
   maxContextLimit?: number | string;
+  /** Hard floor for soft (growth-band) nudges: below this context-usage
+   *  fraction they are not injected at all. Pressure-band nudges
+   *  (>= maxContextLimit) and emergency nudges are unaffected. Accepts a
+   *  ratio (0.40) or percent string ("40%"). Default: 0.40. Tuned for
+   *  1M-token windows, where the kernel's absolute 50K growth step would
+   *  otherwise nudge at single-digit usage. */
+  minNudgeUsagePct?: number | string;
   /** Context usage percentage that triggers emergency truncation of large
-   *  tool outputs. Accepts a ratio (0.95) or percent string ("95%").
-   *  Default: 0.95. Must be >= maxContextLimit. Maps to kernel
+   *  tool outputs. Accepts a ratio (0.95) or percent string ("85%").
+   *  Default: 0.85. Must be >= maxContextLimit. Maps to kernel
    *  nudge.emergencyThresholdPct + truncate.threshold. */
   emergencyThresholdPercent?: number | string;
-  /** Token growth threshold for soft compression nudges. Default: 50000.
+  /** Token growth threshold for soft compression nudges. Default: 150000.
    *  Maps to kernel nudge.growthFloor + nudge.growthCap. */
   nudgeGrowthTokens?: number;
   /** Minimum reclaimable tokens for a pressure-band nudge (kernel #198).
-   *  Default: max(5000, round(limit×0.01)). Explicit 0 restores the legacy
+   *  Default: 20000. Explicit 0 restores the legacy
    *  any-pending behavior — useful for tiny windows (e.g. e2e scenarios with
    *  modelContextLimit 1500) where a fixed 5000-token floor exceeds the whole
    *  window and would suppress every nudge. Maps to kernel
@@ -34,7 +41,7 @@ export interface CompressSettings {
    *  tool calls — see CompressReasoningConfig in src/reasoning-drop.ts.
    *  Merged field-wise (drop, threshold) across the three levels. */
   reasoning?: CompressReasoningConfig;
-  /** Active prompt pack name (see CONFIGURATION.md “Prompt packs”). Base
+  /** Active prompt pack name (see upstream CONFIGURATION.md “Prompt packs” (kunkun9527/billion-context-pi-lean)). Base
    *  level; override per provider/model via `providers`. "default" or unset =
    *  built-in defaults. Resolved per request against the live model, so
    *  switching models mid-session switches the pack. Packs ship text-level
@@ -230,11 +237,6 @@ export interface AdapterConfig {
    *  paramDescriptions, promptSnippet, promptGuidelines). Read synchronously
    *  at extension load — tool defs are frozen at registration time. */
   toolPrompts?: ToolPromptsConfig;
-  /** Dedicated summary model (#241 port). `session` reuses the active model
-   *  and the captured prompt prefix; `provider/id` or a bare id resolves via
-   *  Pi's model registry. Omitted = the main model writes summaries. Managed
-   *  by `/acp compact`. */
-  compressionModelId?: string;
   coreOverrides?: Partial<Config>;
   /** Host-only (never read from acp.json): the embedding extension replaces
    *  the ACP system prompt with its own text. The before_agent_start handler
@@ -276,6 +278,7 @@ export function mergeCompress(
 ): CompressSettings {
   return {
     maxContextLimit: model?.maxContextLimit ?? provider?.maxContextLimit ?? global?.maxContextLimit,
+    minNudgeUsagePct: model?.minNudgeUsagePct ?? provider?.minNudgeUsagePct ?? global?.minNudgeUsagePct,
     emergencyThresholdPercent: model?.emergencyThresholdPercent ?? provider?.emergencyThresholdPercent ?? global?.emergencyThresholdPercent,
     nudgeGrowthTokens: model?.nudgeGrowthTokens ?? provider?.nudgeGrowthTokens ?? global?.nudgeGrowthTokens,
     minPressureBenefitTokens: model?.minPressureBenefitTokens ?? provider?.minPressureBenefitTokens ?? global?.minPressureBenefitTokens,
@@ -322,8 +325,13 @@ export function resolveCompress(
   return mergeCompress(compress, prov, model);
 }
 
-export const DEFAULT_PRESERVE_RECENT_MESSAGES = 5;
-export const DEFAULT_PRESERVE_RECENT_TOKENS = defaultConfig(150_000).preserveRecentTokens;
+export const DEFAULT_PRESERVE_RECENT_MESSAGES = 20;
+export const DEFAULT_PRESERVE_RECENT_TOKENS = 50_000;
+/** Default hard floor for soft nudges (see CompressSettings.minNudgeUsagePct). */
+export const DEFAULT_MIN_NUDGE_USAGE_PCT = 0.40;
+/** Windows at or above this size get the 1M-retuned defaults below; smaller
+ *  windows keep the kernel defaults they were tuned for. */
+export const LARGE_WINDOW_TOKENS = 500_000;
 
 export function resolveConfig(adapter: AdapterConfig, liveContextLimit: number, provider?: string, modelId?: string): Config {
   const envLimit = process.env.ACP_MODEL_CONTEXT_LIMIT;
@@ -348,12 +356,31 @@ export function resolveConfig(adapter: AdapterConfig, liveContextLimit: number, 
     protectedLatestTools: adapter.protectedLatestTools ?? [],
     neverPreserveRecentTools: adapter.neverPreserveRecentTools,
     preserveRecentTools: adapter.preserveRecentTools,
-    preserveRecentMessages: adapter.preserveRecentMessages ?? DEFAULT_PRESERVE_RECENT_MESSAGES,
-    ...(adapter.preserveRecentTokens !== undefined ? { preserveRecentTokens: adapter.preserveRecentTokens } : {}),
+    preserveRecentMessages: adapter.preserveRecentMessages ?? (limit >= LARGE_WINDOW_TOKENS ? DEFAULT_PRESERVE_RECENT_MESSAGES : 5),
+    preserveRecentTokens: adapter.preserveRecentTokens ?? (limit >= LARGE_WINDOW_TOKENS ? DEFAULT_PRESERVE_RECENT_TOKENS : 5_000),
     ...adapter.coreOverrides,
   };
   const config = defaultConfig(limit, overrides);
+  // 1M-window retune: kernel defaults assume ~200K windows. On large
+  // windows these defaults apply unless acp.json (below) or coreOverrides
+  // say otherwise; smaller windows keep the kernel defaults.
+  const largeWindow = limit >= LARGE_WINDOW_TOKENS;
+  if (largeWindow && !adapter.coreOverrides?.nudge) {
+    config.nudge.maxContextLimitPct = 0.65;
+    config.nudge.emergencyThresholdPct = 0.85;
+    config.nudge.growthFloor = 150_000;
+    config.nudge.growthCap = 150_000;
+    config.nudge.minPressureBenefitTokens = 20_000;
+  }
+  if (largeWindow && !adapter.coreOverrides?.truncate) config.truncate.threshold = 0.85;
+  if (largeWindow && !adapter.coreOverrides?.compress) {
+    config.compress.minCompressRange = 20_000;
+    config.compress.maxSummaryLength = 60_000;
+  }
   const c = resolveCompress(adapter.compress, provider, modelId);
+  // Hard floor for soft nudges; read by the context hook in src/index.ts.
+  (config.nudge as unknown as Record<string, unknown>).minNudgeUsagePct =
+    c.minNudgeUsagePct !== undefined ? parsePercent(c.minNudgeUsagePct) : largeWindow ? DEFAULT_MIN_NUDGE_USAGE_PCT : 0;
   if (c.maxContextLimit !== undefined) {
     config.nudge.maxContextLimitPct = parsePercent(c.maxContextLimit);
     // The kernel's cold-start gate (minContextLimitPct, default 45%) is not

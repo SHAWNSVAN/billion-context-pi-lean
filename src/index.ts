@@ -13,7 +13,6 @@ import { renderNudgeText, resolvePrompts, defaultPrompts, viableRanges } from "a
 import { resolveCompress, type AdapterConfig } from "./config.js";
 import { createRuntime, type AcpRuntime } from "./runtime.js";
 import { makeCompressTool, isCompressSuccessText, isCompressNoopText } from "./compress-tool.js";
-import { SESSION_MODEL_REF } from "./compress-model.js";
 import { makeDecompressTool } from "./decompress-tool.js";
 import { makeSearchTool } from "./search-tool.js";
 import { makeStatusTool } from "./status-tool.js";
@@ -609,7 +608,17 @@ function wireContextTransform(pi: ExtensionAPI, runtime: AcpRuntime, standDownIf
     }
 
     let nudgeInjected = false;
-    if (turn.nudge?.shouldInject) {
+    // Hard floor (minNudgeUsagePct, default 40%): soft growth-band nudges
+    // below the floor are not injected — on a 1M window the kernel's
+    // absolute growth step fires at single-digit usage, and folding then
+    // pays fidelity/cache costs for window space nobody needs. Pressure
+    // (>= maxContextLimitPct) and emergency nudges are unaffected.
+    const minNudgeUsagePct = (config.nudge as unknown as Record<string, unknown>).minNudgeUsagePct;
+    const belowNudgeFloor = isBelowNudgeFloor(turn.nudge, config.nudge.maxContextLimitPct, minNudgeUsagePct);
+    if (belowNudgeFloor) {
+      debug.event("nudge-suppressed", { sid, reason: "below-min-nudge-usage", contextUsage: turn.nudge!.contextUsage, minNudgeUsagePct });
+    }
+    if (turn.nudge?.shouldInject && !belowNudgeFloor) {
       // Two independent channels for the nudge:
       //  1. CONTEXT injection (always on): the nudge is appended to the
       //     messages returned to the LLM so the model sees it and compresses.
@@ -648,7 +657,7 @@ function wireContextTransform(pi: ExtensionAPI, runtime: AcpRuntime, standDownIf
       const reInjectReady = shownAt === undefined || tokenCount - shownAt >= reInjectFloor;
       const alreadyShown = retryCapped || (!emergency && runtime.nudgeShownFor(sid, turnKey) && !reInjectReady);
       if (!alreadyShown) {
-        const prompts = nudgePrompts(runtime);
+        const prompts = runtime.prompts;
         rebuilt.push(nudgeMessage(turn.nudge, turn.state.blocks.filter((b) => b.active), prompts, activeNudgeSections(runtime, ctx)));
         nudgeInjected = true;
         const rendered = renderNudgeText(turn.nudge, prompts, activeNudgeSections(runtime, ctx));
@@ -686,7 +695,7 @@ function wireContextTransform(pi: ExtensionAPI, runtime: AcpRuntime, standDownIf
       const ranges = viableRanges(turn.nudge.compressibleRanges);
       if (ranges.length > 0) {
         const forced = { ...turn.nudge, compressibleRanges: ranges };
-        rebuilt.push(nudgeMessage(forced, turn.state.blocks.filter((b) => b.active), nudgePrompts(runtime), activeNudgeSections(runtime, ctx)));
+        rebuilt.push(nudgeMessage(forced, turn.state.blocks.filter((b) => b.active), runtime.prompts, activeNudgeSections(runtime, ctx)));
         logInfo("idle-compact", { sid, event: "nudge-injected", ranges: ranges.length });
       }
     }
@@ -720,7 +729,6 @@ function wireContextTransform(pi: ExtensionAPI, runtime: AcpRuntime, standDownIf
     // Always return the transformed array: every message needs its [mNNNNN] ref
     // tag applied, so there is no meaningful "no change" case to short-circuit.
     // Capture the provider-bound prefix for the `session` summary model (#241).
-    runtime.setLastSentMessages(sid, rebuilt);
     debug.event("context-out", { outMsgs: rebuilt.length, injected: turn.nudge?.shouldInject ?? false, emergency: turn.nudge?.breakdown?.emergencyOverride === 1 });
     return { messages: rebuilt };
     } catch (e) {
@@ -781,21 +789,6 @@ function wireSystemPrompt(pi: ExtensionAPI, runtime: AcpRuntime): void {
     const prompt = buildAcpSystemPrompt(runtime.prompts, merged.promptSections);
     return { systemPrompt: `${event.systemPrompt}\n\n${prompt}` };
   });
-}
-
-// With a registry summary model the caller only picks ranges: the full
-// summary-writing rules go to that model (buildSummarizeSystemPrompt), not into
-// every nudge. `session` mode keeps them — its summary call reuses this prefix.
-const DEDICATED_CALLER_RULES = `HOW TO COMPRESS (dedicated summary model active)
-A separate model reads the original messages of each range and writes the real summary; your job is choosing ranges.
-- Pick consumed content: finished tool outputs, dead ends, resolved threads, completed phases. Leave active work and anything the next step needs.
-- Prefer ranges of uncompressed messages. Fold existing blocks into a new range only to merge closely related ones; it rewrites their summaries again.
-- summary: a 1-2 sentence fallback naming what was done or examined in the range, why, and the outcome with its decisive values (e.g. "Read session X's log to check Y; found Z in 3 of 5 runs"). The summary model also reads it to understand the range's purpose; it is used as the summary only if that model fails. Do not write a detailed summary.
-- Give each range a short topic. Do not decompress a block you just created.`;
-
-function nudgePrompts(runtime: AcpRuntime): Prompts {
-  const ref = runtime.getCompressionModelRef();
-  return ref && ref !== SESSION_MODEL_REF ? { ...runtime.prompts, howToCompressRules: DEDICATED_CALLER_RULES } : runtime.prompts;
 }
 
 function activeNudgeSections(runtime: AcpRuntime, ctx?: ExtensionContext): NudgeSectionsConfig {
@@ -1004,4 +997,21 @@ export function formatNudgeRecord(nudge: NudgeDecision, emergency: boolean): str
   const top = [...nudge.compressibleRanges].sort((a, b) => b.tokens - a.tokens)[0];
   const range = top ? ` · top range ${top.startRef}–${top.endRef}` : "";
   return `[ACP nudge]${emergency ? " EMERGENCY" : ""} ${pct}% · ${tier}${range}`;
+}
+
+/** Hard-floor predicate: true when a soft growth-band nudge must be
+ *  suppressed because usage is below minNudgeUsagePct. Pressure-band
+ *  nudges (usage >= maxContextLimitPct, even if the floor is set higher)
+ *  and emergency nudges always pass. */
+export function isBelowNudgeFloor(
+  nudge: { shouldInject?: boolean; contextUsage: number; breakdown?: { emergencyOverride?: number } } | undefined,
+  maxContextLimitPct: number,
+  minNudgeUsagePct: unknown,
+): boolean {
+  return (
+    nudge?.shouldInject === true &&
+    typeof minNudgeUsagePct === "number" &&
+    nudge.breakdown?.emergencyOverride !== 1 &&
+    nudge.contextUsage < Math.min(minNudgeUsagePct, maxContextLimitPct)
+  );
 }

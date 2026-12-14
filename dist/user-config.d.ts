@@ -30,7 +30,6 @@ export interface UserAcpConfig {
     nudgeSections?: NudgeSectionsConfig;
     toolPrompts?: ToolPromptsConfig;
     rules?: boolean;
-    compressionModelId?: string;
 }
 /** Read global + project acp.json, project overrides global. Returns {} on any
  *  error (missing file, bad JSON) — never throws. Malformed-but-repairable
@@ -54,11 +53,6 @@ export declare function parseAcpJson(file: string, raw: string): AcpJsonParse;
  *  and a malformed value must warn + fall back, never fail the session or feed
  *  garbage to the kernel (#499). */
 export declare function applyUserConfig(adapter: AdapterConfig, user: UserAcpConfig): AdapterConfig;
-/** Persist compressionModelId in the GLOBAL acp.json while preserving every
- *  other key (#241 port, `/acp compact`). null removes it. Project-level
- *  acp.json still overrides the global value. A present-but-unparseable file
- *  is never overwritten. */
-export declare function saveCompressionModelId(value: string | null): Promise<void>;
 /** Read-modify-write the GLOBAL acp.json, keeping every key the mutator does
  *  not touch. A present-but-unparseable file is never overwritten. Calls are
  *  serialized so quick successive changes (settings panel) never read the same

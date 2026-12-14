@@ -1,11 +1,10 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme, getSettingsListTheme } from "@earendil-works/pi-coding-agent";
-import { Container, Input, SelectList, SettingsList, Text, fuzzyFilter, getKeybindings, type Component, type SettingItem } from "@earendil-works/pi-tui";
+import { getSettingsListTheme } from "@earendil-works/pi-coding-agent";
+import { Container, SettingsList, Text, getKeybindings, type Component, type SettingItem } from "@earendil-works/pi-tui";
 import type { AdapterConfig, CompressSettings } from "./config.js";
 import { DEFAULT_PRESERVE_RECENT_MESSAGES, DEFAULT_PRESERVE_RECENT_TOKENS, resolveCompress } from "./config.js";
 import { DEFAULT_IDLE_MINUTES, resolveIdleCompact, resolveIdleCompactFor, type IdleCompactConfig, type IdleCompactHandle } from "./idle-compact.js";
 import type { AcpRuntime } from "./runtime.js";
-import { SESSION_MODEL_REF } from "./compress-model.js";
 import { updateGlobalAcpConfig } from "./user-config.js";
 import { matchToolPattern } from "acp-kernel";
 
@@ -22,7 +21,6 @@ const ON = "on";
 const OFF = "off";
 const TOOL_OUTPUT = "tool-output";
 const INHERIT = "inherit";
-const MAIN_MODEL = "main model";
 
 type Raw = Record<string, unknown>;
 
@@ -177,20 +175,9 @@ function modelKeyItem(
   };
 }
 
-/** Order = importance: summary model and idle compact first, per-model
- *  compression next, debug last. */
+/** Order = importance: idle compact first, per-model compression next,
+ *  debug last. */
 export const PANEL_ITEMS: PanelItem[] = [
-  {
-    id: "compressionModelId",
-    label: "Summary model",
-    description: "Who writes compression summaries. A cheap model saves the main model's tokens; session reuses the current model and its cached prefix; main model lets the main model write them itself.",
-    defaultValue: MAIN_MODEL,
-    read: (a) => (typeof a.compressionModelId === "string" && a.compressionModelId.trim() ? a.compressionModelId.trim() : MAIN_MODEL),
-    write(raw, value) {
-      if (value === MAIN_MODEL) delete raw.compressionModelId;
-      else raw.compressionModelId = value;
-    },
-  },
   {
     id: "idleEnabled",
     label: "Idle compact",
@@ -249,16 +236,17 @@ export const PANEL_ITEMS: PanelItem[] = [
       writeModelIdle(raw, scope, "idleMinutes", value === INHERIT ? undefined : Number(value));
     },
   },
-  modelKeyItem("maxContextLimit", "Context threshold", "When the context grows past this share of the window, the model is reminded to compress more often: whenever at least Minimum benefit could be freed, instead of waiting for Nudge interval. Not a hard cap: the context can still grow beyond it. Current model only.", "75%", ["40%", "45%", "50%", "60%", "70%", "75%", "80%"], pct, (v) => Number(v.slice(0, -1)) / 100, PERCENT),
-  modelKeyItem("emergencyThresholdPercent", "Emergency threshold", "Last-resort safety net. Once the context reaches this share of the window, older big tool outputs and long messages are cut down to their beginning and end, with no summary, so the session does not overflow. The newest messages (as many as Recent messages) are left alone. If you set it below Context threshold, Context threshold drops to match, so compress reminders start no later than truncation; when the two are equal, both happen on the same turn. Current model only.", "95%", ["80%", "85%", "90%", "95%", "98%"], pct, (v) => Number(v.slice(0, -1)) / 100, PERCENT),
-  modelKeyItem("nudgeGrowthTokens", "Nudge interval", "Until Context threshold is reached, the model is reminded to compress only after about this many tokens of old content have piled up. Bigger: fewer reminders, more folded each time. Smaller: frequent small compressions. Current model only.", "50K", ["30K", "50K", "70K", "100K", "150K", "200K"], k, parseK, TOKENS),
-  modelKeyItem("minPressureBenefitTokens", "Minimum benefit", "No reminder to compress, and no idle compact, when less than this could be freed: saving a few thousand tokens isn't worth breaking the cache. Current model only.", "larger of 5K and 1% of the window", ["5K", "10K", "20K", "30K", "50K"], k, parseK, TOKENS),
+  modelKeyItem("maxContextLimit", "Context threshold", "When the context grows past this share of the window, the model is reminded to compress more often: whenever at least Minimum benefit could be freed, instead of waiting for Nudge interval. Not a hard cap: the context can still grow beyond it. Current model only.", "65%", ["40%", "50%", "60%", "65%", "70%", "75%", "80%"], pct, (v) => Number(v.slice(0, -1)) / 100, PERCENT),
+  modelKeyItem("minNudgeUsagePct", "Nudge floor", "Soft growth reminders are not shown below this share of the window; Context threshold and Emergency threshold still apply. Current model only.", "40%", ["0%", "20%", "30%", "40%", "50%", "60%"], pct, (v) => Number(v.slice(0, -1)) / 100, PERCENT),
+  modelKeyItem("emergencyThresholdPercent", "Emergency threshold", "Last-resort safety net. Once the context reaches this share of the window, older big tool outputs and long messages are cut down to their beginning and end, with no summary, so the session does not overflow. The newest messages (as many as Recent messages) are left alone. If you set it below Context threshold, Context threshold drops to match, so compress reminders start no later than truncation; when the two are equal, both happen on the same turn. Current model only.", "85%", ["75%", "80%", "85%", "90%", "95%"], pct, (v) => Number(v.slice(0, -1)) / 100, PERCENT),
+  modelKeyItem("nudgeGrowthTokens", "Nudge interval", "Until Context threshold is reached, the model is reminded to compress only after about this many tokens of old content have piled up. Bigger: fewer reminders, more folded each time. Smaller: frequent small compressions. Current model only.", "150K", ["50K", "100K", "150K", "200K", "300K"], k, parseK, TOKENS),
+  modelKeyItem("minPressureBenefitTokens", "Minimum benefit", "No reminder to compress, and no idle compact, when less than this could be freed: saving a few thousand tokens isn't worth breaking the cache. Current model only.", "20K", ["5K", "10K", "20K", "30K", "50K", "100K"], k, parseK, TOKENS),
   {
     id: "preserveRecentMessages",
     label: "Recent messages",
     description: "How many of the newest messages compress must leave alone. Each tool call and each result counts as one. read and bash output is not counted and can be folded right away, because it is easy to get again (Protect recent reads keeps reads). Unless this is 0, your latest message is kept too. Emergency truncation also spares this many newest messages, counting everything. All models.",
     defaultValue: String(DEFAULT_PRESERVE_RECENT_MESSAGES),
-    values: (current) => withCurrent(["0", "1", "3", "5", "8", "10", "15", "20"], current),
+    values: (current) => withCurrent(["0", "5", "10", "20", "30", "50"], current),
     custom: { min: 0, max: 200, unit: "messages" },
     read: (a) => String(a.preserveRecentMessages ?? DEFAULT_PRESERVE_RECENT_MESSAGES),
     write(raw, value) {
@@ -270,7 +258,7 @@ export const PANEL_ITEMS: PanelItem[] = [
     label: "Recent tokens",
     description: "Compress also leaves alone the newest messages, up to about this many tokens. Whichever of this and Recent messages covers more applies. Skips the same tools as Recent messages. 0 turns it off. Emergency truncation ignores it. All models.",
     defaultValue: k(DEFAULT_PRESERVE_RECENT_TOKENS),
-    values: (current) => withCurrent(["0", "2K", "5K", "10K", "20K", "50K"], current),
+    values: (current) => withCurrent(["0", "5K", "20K", "50K", "100K", "200K"], current),
     custom: TOKENS,
     read: (a) => k(a.preserveRecentTokens ?? DEFAULT_PRESERVE_RECENT_TOKENS),
     write(raw, value) {
@@ -361,16 +349,11 @@ export function panelDisplay(item: PanelItem, adapter: AdapterConfig, scope: Pan
   return { currentValue, values: item.values?.(currentValue), locked: false };
 }
 
-function summaryModelChoices(ctx: ExtensionCommandContext): string[] {
-  const models = ctx.modelRegistry.getAvailable();
-  return [MAIN_MODEL, SESSION_MODEL_REF, ...models.map((m) => `${m.provider}/${m.id}`)];
-}
-
 export function makeConfigCommand(runtime: AcpRuntime, idle: IdleCompactHandle | undefined) {
   return {
     name: "acp-config",
     options: {
-      description: "Open the ACP settings panel (Summary model, Idle compact, per-model compression, tool guards).",
+      description: "Open the ACP settings panel (Idle compact, per-model compression, tool guards).",
       handler: async (_args: string, ctx: ExtensionCommandContext) => {
         if (ctx.mode !== "tui") {
           ctx.ui.notify("/acp-config needs TUI mode; edit ~/.pi/acp.json directly instead", "error");
@@ -398,10 +381,6 @@ export function makeConfigCommand(runtime: AcpRuntime, idle: IdleCompactHandle |
             const shown = panelDisplay(item, runtime.adapter, scope);
             const setting: SettingItem = { id: item.id, label: item.label, description: describe(item, shown), currentValue: shown.currentValue };
             if (shown.values) setting.values = shown.values;
-            if (item.id === "compressionModelId") {
-              setting.submenu = (current, close) =>
-                new SearchableList(summaryModelChoices(ctx), current, close, (t) => theme.fg("dim", t));
-            }
             return setting;
           });
 
@@ -427,9 +406,7 @@ export function makeConfigCommand(runtime: AcpRuntime, idle: IdleCompactHandle |
           container.addChild(list);
 
           const save = async (id: string, value: string) => {
-            // setCompressionModelRef also writes the global file and drops the reload cache.
-            if (id === "compressionModelId") await runtime.setCompressionModelRef(value === MAIN_MODEL ? null : value);
-            else await updateGlobalAcpConfig((raw) => applyPanelValue(raw, id, value, scope));
+            await updateGlobalAcpConfig((raw) => applyPanelValue(raw, id, value, scope));
             await runtime.reloadConfig(cwd);
             const isIdle = (i: string) => i.startsWith("idle");
             if (isIdle(id)) idle?.rearm();
@@ -521,55 +498,9 @@ export function makeConfigCommand(runtime: AcpRuntime, idle: IdleCompactHandle |
   };
 }
 
-/** Model picker for the summary-model submenu: typing filters (fuzzy, like
- *  Pi's own pickers), arrows move, Enter picks, Esc goes back. */
-export class SearchableList implements Component {
-  private readonly input = new Input();
-  private list!: SelectList;
-
-  constructor(
-    private readonly choices: string[],
-    current: string,
-    private readonly close: (value?: string) => void,
-    private readonly dim: (text: string) => string,
-  ) {
-    this.input.focused = true;
-    this.rebuild("");
-    this.list.setSelectedIndex(Math.max(0, choices.indexOf(current)));
-  }
-
-  private rebuild(query: string): void {
-    const matches = query ? fuzzyFilter(this.choices, query, (c) => c) : this.choices;
-    this.list = new SelectList(matches.map((value) => ({ value, label: value })), 12, getSelectListTheme());
-    this.list.onSelect = (picked) => this.close(picked.value);
-    this.list.onCancel = () => this.close();
-  }
-
-  render(width: number): string[] {
-    return [this.dim("Type to filter · ↑↓ select · Enter confirm · Esc back"), ...this.input.render(width), ...this.list.render(width)];
-  }
-
-  invalidate(): void {
-    this.input.invalidate();
-    this.list.invalidate();
-  }
-
-  handleInput(data: string): void {
-    const kb = getKeybindings();
-    if (["tui.select.up", "tui.select.down", "tui.select.confirm", "tui.select.cancel"].some((id) => kb.matches(data, id as never))) {
-      this.list.handleInput(data);
-      return;
-    }
-    const before = this.input.getValue();
-    this.input.handleInput(data);
-    const after = this.input.getValue();
-    if (after !== before) this.rebuild(after);
-  }
-}
-
 function inheritedNote(id: keyof CompressSettings, effective: CompressSettings): string {
   const v = effective[id];
-  if (typeof v === "number") return `Inherited value: ${id === "maxContextLimit" || id === "emergencyThresholdPercent" ? pct(v) : k(v)}.`;
+  if (typeof v === "number") return `Inherited value: ${id === "maxContextLimit" || id === "emergencyThresholdPercent" || id === "minNudgeUsagePct" ? pct(v) : k(v)}.`;
   if (typeof v === "string") return `Inherited value: ${v}.`;
   return "";
 }

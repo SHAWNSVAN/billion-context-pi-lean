@@ -417,8 +417,8 @@ test("remainingRangesHeader says stop below the minimum benefit, optional above 
   assert.match(small, /Stop compressing unless the user explicitly asks to fold these too; a general request to compress as much as possible is already met/);
   const large = remainingRangesHeader(nudge(40_000), config);
   assert.match(large, /^Remaining compressible ranges \(optional;.*all in one call/);
-  // Default bar: max(5000, 1% of the limit), the same one nudges and idle compact use.
-  assert.match(remainingRangesHeader(nudge(6_000), { modelContextLimit: 872_000, nudge: {} }), /below the 8\.7K minimum benefit/);
+  // Default bar on large windows: 20K, the same one nudges and idle compact use.
+  assert.match(remainingRangesHeader(nudge(6_000), { modelContextLimit: 872_000, nudge: {} }), /below the 20\.0K minimum benefit/);
 });
 
 // The kernel's protected-zone warning read as a permanent ban: a real session

@@ -48,11 +48,26 @@ test("resolveConfig ignores a non-positive ACP_MODEL_CONTEXT_LIMIT and falls thr
   }
 });
 
-test("resolveConfig defaults to kernel 0.0.20 thresholds when no compress overrides set", () => {
+test("resolveConfig defaults are retuned for 1M windows when no compress overrides set", () => {
   const cfg = resolveConfig(EMPTY, 1_000_000);
-  assert.equal(cfg.nudge.maxContextLimitPct, 0.75);
-  assert.equal(cfg.nudge.emergencyThresholdPct, 0.95);
-  assert.equal(cfg.truncate.threshold, 0.95);
+  assert.equal(cfg.nudge.maxContextLimitPct, 0.65);
+  assert.equal(cfg.nudge.emergencyThresholdPct, 0.85);
+  assert.equal(cfg.truncate.threshold, 0.85);
+  assert.equal(cfg.nudge.growthFloor, 150_000);
+  assert.equal(cfg.nudge.growthCap, 150_000);
+  assert.equal(cfg.nudge.minPressureBenefitTokens, 20_000);
+  assert.equal(cfg.preserveRecentMessages, 20);
+  assert.equal(cfg.preserveRecentTokens, 50_000);
+  assert.equal(cfg.compress.minCompressRange, 20_000);
+  assert.equal(cfg.compress.maxSummaryLength, 60_000);
+  assert.equal((cfg.nudge as unknown as Record<string, unknown>).minNudgeUsagePct, 0.40);
+});
+
+test("resolveConfig maps compress.minNudgeUsagePct (ratio and percent string)", () => {
+  const floor = (cfg: ReturnType<typeof resolveConfig>) => (cfg.nudge as unknown as Record<string, unknown>).minNudgeUsagePct;
+  assert.equal(floor(resolveConfig({ compress: { minNudgeUsagePct: 0.25 } }, 1_000_000)), 0.25);
+  assert.equal(floor(resolveConfig({ compress: { minNudgeUsagePct: "30%" } }, 1_000_000)), 0.30);
+  assert.equal(floor(resolveConfig({ compress: { minNudgeUsagePct: 0 } }, 1_000_000)), 0, "0 disables the floor");
 });
 
 test("resolveConfig maps compress.maxContextLimit (number) to nudge.maxContextLimitPct", () => {
@@ -106,8 +121,8 @@ test("resolveConfig maps compress.nudgeGrowthTokens to both growthFloor and grow
   assert.equal(cfg.nudge.growthCap, 30000);
 });
 
-test("resolveConfig leaves growthFloor/growthCap at kernel defaults when compress.nudgeGrowthTokens omitted", () => {
-  const cfg = resolveConfig(EMPTY, 1_000_000);
+test("resolveConfig leaves growthFloor/growthCap at kernel defaults on small windows when compress.nudgeGrowthTokens omitted", () => {
+  const cfg = resolveConfig(EMPTY, 200_000);
   assert.equal(cfg.nudge.growthFloor, 50000);
   assert.equal(cfg.nudge.growthCap, 50000);
 });
@@ -119,8 +134,8 @@ test("resolveConfig maps compress.minPressureBenefitTokens to kernel nudge (0 = 
   assert.equal(cfg2.nudge.minPressureBenefitTokens, 8000);
 });
 
-test("resolveConfig leaves minPressureBenefitTokens undefined (kernel default max(5000, limit×1%)) when omitted", () => {
-  const cfg = resolveConfig(EMPTY, 1_000_000);
+test("resolveConfig leaves minPressureBenefitTokens undefined on small windows (kernel default) when omitted", () => {
+  const cfg = resolveConfig(EMPTY, 200_000);
   assert.equal(cfg.nudge.minPressureBenefitTokens, undefined);
 });
 
@@ -187,7 +202,7 @@ test("resolveConfig applies provider/model cascade to kernel config", () => {
   assert.equal(cfg.nudge.maxContextLimitPct, 0.7, "model-level maxContextLimit wins");
   assert.equal(cfg.nudge.growthFloor, 30000);
   assert.equal(cfg.nudge.growthCap, 30000);
-  assert.equal(cfg.nudge.emergencyThresholdPct, 0.95, "unset field inherits kernel default");
+  assert.equal(cfg.nudge.emergencyThresholdPct, 0.85, "unset field inherits the 1M-window default");
 });
 
 test("resolveConfig without provider/modelId behaves as before (global only)", () => {
