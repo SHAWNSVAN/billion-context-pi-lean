@@ -952,9 +952,23 @@ function collectCompressOutcomes(entries: Array<{ type: string; id: string; mess
   return out;
 }
 
+/** Lean cache-warn: folding rewrites history from the earliest range on,
+ * so the next request re-sends everything after it uncached. When the
+ * reclaimable total is small against the whole context, that cache cost
+ * can exceed the saving — say so in the nudge itself. */
+export function cacheWarnLine(nudge: NudgeDecision): string | null {
+  const total = nudge.contextBreakdown?.total ?? 0;
+  const reclaimable = nudge.compressibleRanges.reduce((s, r) => s + r.tokens, 0);
+  if (total <= 0 || reclaimable <= 0 || reclaimable >= total * 0.1) return null;
+  const fmt = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : `${n}`);
+  return `Cache cost warning: folding now reclaims only ~${fmt(reclaimable)} of ~${fmt(total)} tokens, but rewrites history from the earliest range on — the next request re-sends the rest uncached. Unless context pressure requires it, waiting for more growth is cheaper.`;
+}
+
 function nudgeMessage(nudge: NudgeDecision, blocks: CompressionBlock[], prompts: Prompts, sections?: NudgeSectionsConfig): AgentMessage {
   const rendered = renderNudgeText(nudge, prompts, sections);
   const lines = [rendered.text];
+  const cacheWarn = cacheWarnLine(nudge);
+  if (cacheWarn) lines.push(cacheWarn);
 
   if (blocks.length > 0) {
     const totalSummary = blocks.reduce((s, b) => s + Math.ceil((b.summary || "").length / 4), 0);

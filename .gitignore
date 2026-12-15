@@ -7,3 +7,4 @@ dist/*.map
 tmp-debug.ts
 kernel/dist/*.map
 kernel/node_modules/
+!kernel/dist/

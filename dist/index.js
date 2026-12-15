@@ -23660,9 +23660,18 @@ function collectCompressOutcomes(entries, startIndex) {
   }
   return out;
 }
+function cacheWarnLine(nudge) {
+  const total = nudge.contextBreakdown?.total ?? 0;
+  const reclaimable = nudge.compressibleRanges.reduce((s, r) => s + r.tokens, 0);
+  if (total <= 0 || reclaimable <= 0 || reclaimable >= total * 0.1) return null;
+  const fmt2 = (n) => n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : `${n}`;
+  return `Cache cost warning: folding now reclaims only ~${fmt2(reclaimable)} of ~${fmt2(total)} tokens, but rewrites history from the earliest range on \u2014 the next request re-sends the rest uncached. Unless context pressure requires it, waiting for more growth is cheaper.`;
+}
 function nudgeMessage(nudge, blocks, prompts, sections) {
   const rendered = renderNudgeText(nudge, prompts, sections);
   const lines = [rendered.text];
+  const cacheWarn = cacheWarnLine(nudge);
+  if (cacheWarn) lines.push(cacheWarn);
   if (blocks.length > 0) {
     const totalSummary = blocks.reduce((s, b2) => s + Math.ceil((b2.summary || "").length / 4), 0);
     const totalCompressed = blocks.reduce((s, b2) => s + (b2.compressedTokens || 0), 0);
@@ -23705,6 +23714,7 @@ function isBelowNudgeFloor(nudge, maxContextLimitPct, minNudgeUsagePct) {
   return nudge?.shouldInject === true && typeof minNudgeUsagePct === "number" && nudge.breakdown?.emergencyOverride !== 1 && nudge.contextUsage < Math.min(minNudgeUsagePct, maxContextLimitPct);
 }
 export {
+  cacheWarnLine,
   createAcpExtension,
   index_default as default,
   formatNudgeRecord,
