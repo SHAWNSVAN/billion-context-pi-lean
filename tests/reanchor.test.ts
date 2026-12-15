@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_REANCHOR, appendReanchor, resolveReanchor } from "../src/reanchor.js";
 import { inlineBlockSummaries } from "../src/compress-tool.js";
+import { resolveCompress } from "../src/config.js";
 import type { CompressionBlock } from "acp-kernel";
 
 test("resolveReanchor: unset = default, empty = off, custom verbatim", () => {
@@ -62,4 +63,17 @@ test("inlineBlockSummaries: reanchor null/undefined leaves summaries plain", () 
     ["only summary"]);
   assert.deepEqual(summariesOf(inlineBlockSummaries(messages, blocks) as never[]),
     ["only summary"]);
+});
+
+test("compress.reanchor survives resolveCompress merge (global/provider/model)", () => {
+  const compress = {
+    reanchor: "",
+    providers: {
+      "opencode-go": { reanchor: "provider line", models: { "deepseek-flash": { reanchor: "model line" } } },
+    },
+  };
+  assert.equal(resolveCompress(compress, undefined, undefined).reanchor, "");
+  assert.equal(resolveCompress(compress, "opencode-go", undefined).reanchor, "provider line");
+  assert.equal(resolveCompress(compress, "opencode-go", "deepseek-flash").reanchor, "model line");
+  assert.equal(resolveReanchor(resolveCompress(compress, undefined, undefined).reanchor), null);
 });

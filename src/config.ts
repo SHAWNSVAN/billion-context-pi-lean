@@ -296,6 +296,7 @@ export function mergeCompress(
     stripImages: model?.stripImages ?? provider?.stripImages ?? global?.stripImages,
     stripImagesKeepRecent: model?.stripImagesKeepRecent ?? provider?.stripImagesKeepRecent ?? global?.stripImagesKeepRecent,
     claudeFoldAnchor: model?.claudeFoldAnchor ?? provider?.claudeFoldAnchor ?? global?.claudeFoldAnchor,
+    reanchor: model?.reanchor ?? provider?.reanchor ?? global?.reanchor,
     idleCompact: mergeIdleCompact(global?.idleCompact, provider?.idleCompact, model?.idleCompact),
   };
 }
