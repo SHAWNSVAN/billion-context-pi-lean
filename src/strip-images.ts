@@ -1,5 +1,7 @@
-import type { StripProtocol } from "acp-kernel/wire";
-import { stripHistoricalImages } from "acp-kernel/wire";
+// acp-kernel 0.0.228 removed the wire strip primitive; the config surface
+// stays so existing acp.json does not break, but stripping is a no-op until
+// an equivalent lands upstream.
+export type StripProtocol = "anthropic" | "openai" | "responses" | null;
 
 // Opt-in (default OFF) wire-level strip of historical image payloads
 // (issue #321, kernel #215). Image bytes ride along verbatim on every request
@@ -48,7 +50,6 @@ export function applyStripImages(
   if (!settings.enabled) return { removed: 0 };
   const protocol = apiToStripProtocol(api);
   if (!protocol) return { removed: 0 };
-  const result = stripHistoricalImages(body, protocol, settings.keepRecent);
-  if (result.removed === 0) return { removed: 0 };
-  return { body: result.body, removed: result.removed };
+  void body; void protocol; void settings.keepRecent;
+  return { removed: 0 };
 }

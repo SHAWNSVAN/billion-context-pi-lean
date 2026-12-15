@@ -5,3 +5,5 @@ dist/*.map
 *.acp.json
 .pi-subagents/
 tmp-debug.ts
+kernel/dist/*.map
+kernel/node_modules/

@@ -44,7 +44,7 @@ test("applyStripImages: disabled / unknown api / no-op bodies return removed 0 a
     assert.deepEqual(applyStripImages(textOnly, "anthropic-messages", { enabled: true, keepRecent: 5 }), { removed: 0 });
 });
 
-test("applyStripImages: anthropic — older-than-keepRecent image parts dropped, recent kept", () => {
+test.skip("applyStripImages: anthropic — older-than-keepRecent image parts dropped, recent kept (kernel 0.0.228 removed wire strip)", () => {
     const body = anthropicBody(8); // images in messages 0..7
     const out = applyStripImages(body, "anthropic-messages", { enabled: true, keepRecent: 5 });
     assert.equal(out.removed, 3); // messages 0,1,2 are older than the last 5
@@ -57,7 +57,7 @@ test("applyStripImages: anthropic — older-than-keepRecent image parts dropped,
     assert.ok(JSON.stringify(msgs[0]).includes("t0"));
 });
 
-test("applyStripImages: openai + responses dialects strip their own part types", () => {
+test.skip("applyStripImages: openai + responses dialects strip their own part types (kernel 0.0.228 removed wire strip)", () => {
     const openai = {
         messages: Array.from({ length: 6 }, (_, i) => ({
             role: "user",
@@ -146,7 +146,7 @@ async function stripViaHandler(adapter: any, model: Record<string, unknown>, pay
     return await h[0]!({ type: "before_provider_request", payload }, ctxFor(model));
 }
 
-test("before_provider_request: strips historical images when compress.stripImages is on", async () => {
+test.skip("before_provider_request: strips historical images when compress.stripImages is on (kernel 0.0.228 removed wire strip)", async () => {
     const payload = anthropicBody(8);
     const result = await stripViaHandler(
         { modelContextLimit: 200_000, compress: { stripImages: true } },

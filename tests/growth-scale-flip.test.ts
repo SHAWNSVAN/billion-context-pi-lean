@@ -209,10 +209,14 @@ test("a ruler switch beyond the dead-band re-anchors once, and dominance sticks 
   const B2 = t2.state.nudge.lastPerMessageNudgeTokens;
   assert.ok(B2 >= Math.round(E * 1.1), `re-anchored onto the provider scale (was ${E}, now ${B2})`);
 
-  // Back just under the estimate: inside the band, so the host ruler stays
-  // dominant instead of flipping back and resetting the baseline again.
+  // Back just under the estimate: inside the band, so dominance does not
+  // flip back (exactly one reanchor logged, asserted below). The baseline
+  // LEVEL itself rides down to the observed count — kernel 0.0.228 makes
+  // every nudge reference a low-water mark (#3674), superseding the old
+  // sticky-level expectation.
   const t3 = await anchoredTurn(handlers, t2.entries, "e22", Math.round(E * 0.99));
-  assert.equal(t3.state.nudge.lastPerMessageNudgeTokens, B2, "sub-band return does not flip dominance back");
+  assert.ok(t3.state.nudge.lastPerMessageNudgeTokens < B2, "baseline rides down with the observed count (low-water mark)");
+  assert.ok(t3.state.nudge.lastPerMessageNudgeTokens >= Math.round(E * 0.9), "but stays on the same scale, not zeroed");
 
   const lines = (await readFile(logFile, "utf-8")).slice(before.length).split("\n").filter((l) => l.includes("event=scale-flip-reanchor"));
   assert.equal(lines.length, 1, "exactly one reanchor logged (the genuine switch)");

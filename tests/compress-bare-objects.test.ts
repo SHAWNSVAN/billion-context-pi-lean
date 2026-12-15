@@ -122,13 +122,13 @@ test("normalizeRanges applies the top-level topic to re-wrapped ranges", () => {
 test("normalizeRanges still reports an error for pure garbage (unchanged path)", () => {
   const out = normalizeRanges({ content: "not json {" });
   assert.equal(typeof out, "string");
-  assert.match(out, /must be an ARRAY/);
+  assert.match(out, /Invalid compress content \(content-not-array\)/);
 });
 
-test("normalizeRanges still reports the parser diagnostic for array-shaped defects (regression)", () => {
+test("normalizeRanges still reports content-not-array for array-shaped defects (kernel 0.0.228 wording)", () => {
   const broken = '[{"startId": "m1", "endId": "m2", "summary": "unterminated';
   const out = normalizeRanges({ content: broken });
   assert.equal(typeof out, "string");
-  assert.match(out, /failed to parse/);
-  assert.doesNotMatch(out, /must be an ARRAY/);
+  assert.match(out, /Invalid compress content \(content-not-array\)/);
+  assert.match(out, /Each range must be an object with string fields startId, endId, summary/);
 });

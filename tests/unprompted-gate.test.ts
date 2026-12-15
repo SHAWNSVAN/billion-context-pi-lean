@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { resolveConfig } from "../src/config.js";
 import { SUMMARY_SOURCE_LINE } from "../src/compress-tool.js";
 
-test("large-window defaults: 50% floor and read recent-zone protection", () => {
+test("large-window defaults: 40% floor and read recent-zone protection", () => {
   const cfg = resolveConfig({}, 1_000_000);
-  assert.equal((cfg.nudge as unknown as Record<string, unknown>).minNudgeUsagePct, 0.50);
+  assert.equal((cfg.nudge as unknown as Record<string, unknown>).minNudgeUsagePct, 0.40);
   assert.deepEqual((cfg as unknown as Record<string, unknown>).preserveRecentTools, ["read"]);
 });
 

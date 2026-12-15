@@ -40,7 +40,9 @@ function leanPiSections(): Record<string, unknown> {
 test("lean pack is a kernel builtin carrying its pi surface under adapters", () => {
   assert.equal(leanPack.name, "lean");
   assert.equal(leanPack.source, "builtin:lean");
-  assert.equal(leanPack.surface.promptSections, undefined);
+  // Kernel 0.0.228: lean carries the same sections generically and under
+  // adapters.pi (identical objects' values); mergeSurface reads the pi copy.
+  assert.deepEqual(leanPack.surface.promptSections, leanPiSections());
   assert.equal(leanPack.surface.prompts, undefined);
   assert.equal(typeof leanPack.surface.toolPrompts?.compress?.description, "string");
   const rules = leanPiSections().acpTags;
@@ -66,7 +68,10 @@ test("piAdapterSurface(leanPack): aligned rules kept, every other section nulled
     assert.equal((s.promptSections as Record<string, unknown>).summariesInContext, rawSummaries, "guardrail survives sanitization");
     assert.ok(rawSummaries.includes("NOT current user messages"));
   }
-  for (const k of ["tools", "philosophy", "tier2", "tier3", "multiTierIntro", "decompressPhilosophy", "contextBreakdown", "throttleRetry", "whenToCompress", "whenNotToCompress"]) {
+  // whenNotToCompress is a condensed string in 0.0.228 (was null): kept.
+  assert.equal(typeof (s.promptSections as Record<string, unknown>).whenNotToCompress, "string");
+  assert.ok(String((s.promptSections as Record<string, unknown>).whenNotToCompress).includes("never on a whim"));
+  for (const k of ["tools", "philosophy", "tier2", "tier3", "multiTierIntro", "decompressPhilosophy", "contextBreakdown", "throttleRetry", "whenToCompress"]) {
     assert.equal((s.promptSections as Record<string, unknown>)[k], null, `${k} should be null`);
   }
   for (const t of ["compress", "decompress", "search_context", "acp_status"] as const) {
@@ -232,8 +237,10 @@ test("readToolSurfaceWithPacks applies base pack under inline (per-field, per-pa
     const out = readToolSurfaceWithPacks(dir);
     assert.equal(out.compress?.promptSnippet, "inline-snip");
     assert.equal(out.compress?.description, "Replace consumed conversation ranges with self-contained summaries using mNNNNN or bN refs; batch multiple ranges into ONE call (a single string may hold every range).");
+    // Kernel 0.0.228 lean pack describes only the string `content` param;
+    // inline per-param descriptions still merge over it.
     assert.equal(out.compress?.paramDescriptions?.startId, "inline-start");
-    assert.equal(out.compress?.paramDescriptions?.endId, "Inclusive last mNNNNN or bN ref.");
+    assert.match(out.compress?.paramDescriptions?.content ?? "", /ONE plain string holding ALL ranges/);
     assert.deepEqual(out.compress?.promptGuidelines, []);
     assert.equal(out.decompress?.promptSnippet, "");
   } finally {

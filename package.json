@@ -40,9 +40,6 @@
 		"node": ">=20"
 	},
 	"scripts": {
-		"pretypecheck": "node scripts/patch-kernel.mjs",
-		"pretest": "node scripts/patch-kernel.mjs",
-		"prebuild": "node scripts/patch-kernel.mjs",
 		"test": "node --import tsx --import ./tests/support/isolate-env.ts --test tests/*.test.ts",
 		"typecheck": "tsc --noEmit",
 		"typecheck:lean": "tsc -p lean/tsconfig.json",
@@ -78,7 +75,7 @@
 		"@earendil-works/pi-coding-agent": "0.83.0",
 		"@earendil-works/pi-tui": "0.83.0",
 		"@types/node": "^26.1.2",
-		"acp-kernel": "0.0.101",
+		"acp-kernel": "file:./kernel",
 		"billion-context-pi": "0.1.83",
 		"diff": "8.0.4",
 		"tsup": "^8.5.1",

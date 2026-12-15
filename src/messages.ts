@@ -624,22 +624,45 @@ export function protectLatestUserMessage(
   return { messages, restoredId: latest.id, remainingTokens: pending - trunc.savedTokens };
 }
 
-/** Persist the final guarded view, not the kernel's intermediate truncation.
- * Keep this fingerprint tuple in sync with the pinned kernel patch. */
+/** Kernel 0.0.228 owns the emergency-truncate latch (content-bound refs,
+ * replay before the watermark check). The adapter reconciles it with the
+ * final guarded view: prune entries restored whole (latest-user protection,
+ * context_edit correction — persisting those clips would replay them next
+ * turn and fight the guard), and latch alternate clips the guard itself
+ * created, which the kernel never saw. */
 export function rememberEmergencyTruncation(inMessages: CoreMessage[], outMessages: CoreMessage[], state: CompressionState): void {
-  const originals = new Map(inMessages.map(m => [m.id, m]));
-  const clips: NonNullable<CompressionState["emergencyTruncateLatch"]> = [];
-  for (const out of outMessages) {
-    const original = originals.get(out.id);
-    if (!original) continue;
-    const text = truncatedCoreBody(out, original.text ?? "");
-    if (text === null) continue;
-    const fingerprint = createHash("sha256").update(JSON.stringify([
-      original.role, original.contentType, original.toolName, original.toolCallId, original.text ?? "",
-    ])).digest("hex");
-    clips.push({ id: original.id, fingerprint, text });
+  const outById = new Map(outMessages.map((m) => [m.id, m]));
+  const restoredRefs = new Set<string>();
+  const restoredFingerprints = new Set<string>();
+  const additions: NonNullable<CompressionState["emergencyTruncateLatch"]> = [];
+  for (const m of inMessages) {
+    const out = outById.get(m.id);
+    if (!out) continue;
+    const ref = state.messageRefs.byRaw[m.id];
+    if (ref === undefined) continue;
+    const fingerprint = createHash("sha256").update(m.text ?? "").digest("hex");
+    const clipped = truncatedCoreBody(out, m.text ?? "");
+    if (clipped !== null) {
+      additions.push({ ref, text: clipped, fingerprint });
+    } else if (stripRefTag(out.text ?? "") === (m.text ?? "")) {
+      // Final view carries the full original body (modulo the ref tag).
+      if (ref !== "BLOCKED") restoredRefs.add(ref);
+      restoredFingerprints.add(fingerprint);
+    }
   }
-  state.emergencyTruncateLatch = clips.length > 0 ? clips.slice(-128) : undefined;
+  const keyOf = (e: { ref: string; fingerprint?: string }) =>
+    e.ref === "BLOCKED" ? `fp:${e.fingerprint}` : e.ref;
+  const kept = (state.emergencyTruncateLatch ?? []).filter((e) =>
+    e.ref === "BLOCKED"
+      ? e.fingerprint === undefined || !restoredFingerprints.has(e.fingerprint)
+      : !restoredRefs.has(e.ref),
+  );
+  const keptKeys = new Set(kept.map(keyOf));
+  for (const add of additions) {
+    if (!keptKeys.has(keyOf(add))) kept.push(add);
+  }
+  const bounded = kept.slice(-64);
+  state.emergencyTruncateLatch = bounded.length > 0 ? bounded : undefined;
 }
 
 function rebuildBodyFromCore(

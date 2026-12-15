@@ -95,18 +95,18 @@ test("normalizeRanges leaves a well-formed string array untouched", () => {
   assert.equal(out[0].startId, "m1");
 });
 
-test("array-shaped but unparseable (non-tail defect) → parser diagnostic, not 'must be an ARRAY'", () => {
+test("array-shaped but unparseable (non-tail defect) → content-not-array diagnostic", () => {
   const broken = '[{"startId": "m1", "endId": "m2", "summary": "unterminated';
   const out = normalizeRanges({ content: broken });
   assert.equal(typeof out, "string", `expected an error string, got: ${JSON.stringify(out)}`);
-  assert.match(out, /failed to parse/);
-  assert.doesNotMatch(out, /must be an ARRAY/);
+  assert.match(out, /Invalid compress content \(content-not-array\)/);
+  assert.match(out, /Each range must be an object with string fields startId, endId, summary/);
 });
 
-test("non-array-shaped garbage still reports 'must be an ARRAY' (unchanged)", () => {
+test("non-array-shaped garbage still reports content-not-array", () => {
   const out = normalizeRanges({ content: "not json {" });
   assert.equal(typeof out, "string");
-  assert.match(out, /must be an ARRAY/);
+  assert.match(out, /Invalid compress content \(content-not-array\)/);
 });
 
 // ─── integration: the repaired payload actually compresses end-to-end ───────

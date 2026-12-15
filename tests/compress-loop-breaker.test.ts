@@ -177,7 +177,7 @@ test("issue #250: unknown-ref dead ranges get the hard rejection with a live sna
 
   const u1 = await run("uc1");
   assert.ok(isCompressNoopText(u1), `u1 is a 0-block kernel panel: ${u1}`);
-  assert.ok(u1.includes("does not exist"), "kernel reports unknown refs");
+  assert.ok(u1.includes("unknown to this session"), "kernel reports unknown refs (0.0.228 wording)");
 
   const u2 = await run("uc2");
   assert.ok(u2.includes("REJECTED"), `u2 is the hard rejection: ${u2}`);

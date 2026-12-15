@@ -42,7 +42,7 @@ test("truncation: real context stays stable across pressure drop, resume and inh
     assert.ok(largeText(await h.context()) === first, "identical clipped body after pressure drop");
     const persisted = JSON.parse(await readFile(`${file}.acp.json`, "utf8"));
     assert.equal(persisted.blocks.length, 0, "latch-only state is sufficient for recovery");
-    assert.equal(persisted.emergencyTruncateLatch[0].id, "big");
+    assert.ok(persisted.emergencyTruncateLatch.some((clip: any) => clip.text.includes("alpha-beta")), "clip persisted under its ref");
     const resumed = harness(entries, file);
     resumed.ctx.getContextUsage = () => ({ tokens });
     assert.ok(largeText(await resumed.context()) === first, "identical clipped body after process restart");
@@ -74,7 +74,7 @@ test("truncation: a Pi context_edit keeps its corrected content, not the old cac
     assert.ok(visible.includes("corrected content from Pi"));
     assert.ok(!visible.includes("alpha-beta"));
     const persisted = JSON.parse(await readFile(`${file}.acp.json`, "utf8"));
-    assert.ok(!persisted.emergencyTruncateLatch?.some((clip: any) => clip.id === "big"));
+    assert.ok(!persisted.emergencyTruncateLatch?.some((clip: any) => clip.text.includes("alpha-beta")));
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -92,8 +92,8 @@ test("truncation: latest-user protection and its alternate clips survive the nex
     const clipped = largeText(first);
     assert.match(clipped, /\[truncated for context space\]/);
     const persisted = JSON.parse(await readFile(`${file}.acp.json`, "utf8"));
-    assert.ok(!persisted.emergencyTruncateLatch.some((clip: any) => clip.id === "latest"));
-    assert.ok(persisted.emergencyTruncateLatch.some((clip: any) => clip.id === "old"));
+    assert.ok(!persisted.emergencyTruncateLatch.some((clip: any) => clip.text.includes("critical-user")), "latest user never clipped");
+    assert.ok(persisted.emergencyTruncateLatch.some((clip: any) => clip.text.includes("alpha-beta")), "alternate clip persisted");
     tokens = 60000;
     for (const current of [h, harness(entries, file)]) {
       current.ctx.getContextUsage = () => ({ tokens });

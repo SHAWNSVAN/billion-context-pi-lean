@@ -178,7 +178,7 @@ test("compress tool THROWS on garbage string content (isError:true → counted b
   // reset), so the tool must reject.
   await assert.rejects(
     () => compressTool.execute("tc1", { content: "not json {" }, undefined, undefined, ctx),
-    /Invalid compress content[\s\S]*ARRAY/,
+    /Invalid compress content \(content-not-array\)/,
   );
   await rm(`${stateFile}.acp.json`, { force: true });
 });

@@ -284,7 +284,7 @@ test("partial compress panel lists only the created blocks accurately (#376)", a
     { startId: "m00001", endId: "m00001", summary: "duplicate range that must be rejected because already compressed" },
     { startId: "m00002", endId: "m00002", summary: "second range for the partial span reporting regression test" },
   ]);
-  assert.ok(partial.includes("Errors:"), `partial run must report the rejected range: ${partial}`);
+  assert.ok(partial.includes("folded nothing"), `partial run must report the rejected range: ${partial}`);
   assert.match(partial, /already covered by active block/i, `expect already-covered rejection: ${partial}`);
   const m = /reclaimed, blocks: (b\d+(?:\(T\d\))?=(?:m\d{5}(?:–m\d{5})?\*?))\)$/.exec(partial.split("\n")[0]!);
   assert.ok(m, `partial panel missing per-block spans: ${partial}`);
@@ -438,7 +438,7 @@ test("clarifyProtectedWarning limits the ban to while the messages are recent", 
   assert.ok(kernel, applied.result.warnings.join("; "));
   const out = clarifyProtectedWarning(kernel);
   assert.doesNotMatch(out, /do not target them in another compress call/);
-  assert.match(out, /do not target them while they are recent; once a later range list shows them again and you no longer need them, fold them with your next batch\. Range truncated/);
+  assert.match(out, /do not target them while they are recent; once a later range list shows them again and you no longer need them, fold them with your next batch\..*Range truncated/);
   assert.equal(clarifyProtectedWarning("other warning"), "other warning");
 });
 

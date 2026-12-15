@@ -89,18 +89,18 @@ test("truncation: persisted clip count stays bounded", () => {
   const messages: CoreMessage[] = Array.from({ length: 140 }, (_, i) => ({ id: `large${i}`, role: "assistant", contentType: "text", text: `large body ${i} `.repeat(1000) }));
   const config = defaultConfig(100000, { preserveRecentMessages: 0, preserveRecentTokens: 0 });
   const first = h.core.processTurn({ messages, state: createInitialState(), config, tokenCount: 2000000 });
-  assert.equal(first.state.emergencyTruncateLatch!.length, 128);
+  assert.equal(first.state.emergencyTruncateLatch!.length, 64, "kernel 0.0.228 latch bound");
 });
 
 test("truncation: sidecar loading ignores malformed clips and bounds valid records", async () => {
   const dir = await mkdtemp(join(tmpdir(), "lean-clip-state-"));
   try {
     const file = join(dir, "session.jsonl");
-    const valid = Array.from({ length: 140 }, (_, i) => ({ id: `clip${i}`, fingerprint: "a".repeat(64), text: "[truncated for context space]" }));
-    const state = { ...createInitialState(), emergencyTruncateLatch: [...valid, null, {}, { id: "bad", fingerprint: "wrong", text: "[truncated for context space]" }, { id: "not-clipped", fingerprint: "a".repeat(64), text: "full body" }] };
+    const valid = Array.from({ length: 140 }, (_, i) => ({ ref: `m${String(i).padStart(5, "0")}`, fingerprint: "a".repeat(64), text: "[truncated for context space]" }));
+    const state = { ...createInitialState(), emergencyTruncateLatch: [...valid, null, {}, { ref: "bad", fingerprint: "wrong", text: "[truncated for context space]" }, { ref: "not-clipped", fingerprint: "a".repeat(64), text: "full body" }] };
     await writeFile(`${file}.acp.json`, JSON.stringify(state), "utf8");
     const loaded = await new SessionStateStore().load(file, "test");
-    assert.deepEqual(loaded.emergencyTruncateLatch, valid.slice(-128));
+    assert.deepEqual(loaded.emergencyTruncateLatch, valid.slice(-64));
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -125,7 +125,7 @@ test("truncation: sent-view recount stays on the pre-clip scale to avoid deducti
   const expected = sentViewTokenCount(h.core, h.messages, unclipped, h.config, 60000);
   const actual = sentViewTokenCount(h.core, h.messages, folded.state, h.config, 60000);
   assert.equal(actual.viewTokens, expected.viewTokens);
-  assert.ok(folded.state.emergencyTruncateLatch?.some(e => e.id === "big"), "the counting probe must not mutate the live clip state");
+  assert.ok(folded.state.emergencyTruncateLatch?.some(e => e.ref === folded.state.messageRefs.byRaw.big), "the counting probe must not mutate the live clip state");
 });
 
 test("truncation: folding the clipped message retires only its own clip", () => {
@@ -133,10 +133,10 @@ test("truncation: folding the clipped message retires only its own clip", () => 
   const other: CoreMessage = { id: "other", role: "assistant", contentType: "text", text: "other-history ".repeat(4000) };
   const messages = [{ ...h.messages[0]!, text: "warm-up" }, h.messages[1]!, other, ...h.messages.slice(2)];
   const first = h.run(h.state, 200000, messages);
-  assert.deepEqual(first.state.emergencyTruncateLatch?.map(e => e.id), ["big", "other"]);
+  assert.deepEqual(first.state.emergencyTruncateLatch?.map(e => e.ref).sort(), [first.state.messageRefs.byRaw.big, first.state.messageRefs.byRaw.other].sort());
   const folded = h.core.applyCompression({ messages, state: first.state, config: h.config, ranges: [{ startRef: first.state.messageRefs.byRaw.big!, endRef: first.state.messageRefs.byRaw.big!, summary: "A detailed summary retaining the original findings and all pending decisions." }] });
   assert.equal(folded.result.blocksCreated, 1, folded.result.errors.join("; "));
-  assert.deepEqual(folded.state.emergencyTruncateLatch?.map(e => e.id), ["other"]);
+  assert.deepEqual(folded.state.emergencyTruncateLatch?.map(e => e.ref), [first.state.messageRefs.byRaw.other]);
   const next = h.run(folded.state, 60000, messages);
   assert.equal(body(next.messages, "other"), body(first.messages, "other"));
   assert.ok(!next.messages.some(m => m.id === "big"));

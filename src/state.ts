@@ -183,10 +183,11 @@ export class SessionStateStore {
 function readTruncationLatch(value: unknown): NonNullable<CompressionState["emergencyTruncateLatch"]> {
   if (!Array.isArray(value)) return [];
   return value.filter((entry): entry is NonNullable<CompressionState["emergencyTruncateLatch"]>[number] =>
-    entry !== null && typeof entry === "object" && typeof entry.id === "string" &&
-    typeof entry.fingerprint === "string" && /^[a-f0-9]{64}$/.test(entry.fingerprint) &&
+    entry !== null && typeof entry === "object" && typeof entry.ref === "string" &&
+    (entry.fingerprint === undefined ||
+      (typeof entry.fingerprint === "string" && /^[a-f0-9]{64}$/.test(entry.fingerprint))) &&
     typeof entry.text === "string" && entry.text.includes("[truncated for context space]"),
-  ).slice(-128);
+  ).slice(-64);
 }
 
 function mergeInitialState(parsed: CompressionState): CompressionState {
