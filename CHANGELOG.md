@@ -3,10 +3,14 @@
 Only this fork's changes. Earlier history:
 [kunkun9527/billion-context-pi-lean](https://github.com/kunkun9527/billion-context-pi-lean/blob/main/CHANGELOG.md).
 
-## Unreleased (1M-window fork)
+## 0.6.0 (2026-12-16)
 
-- feat: verbatim user messages are never folded (full-history provenance hard reject; host-injected custom messages still fold). Ranges hitting user speech are refused whole with a split hint; recommended ranges route around them.
+- feat: the 5 most recent verbatim user messages are never folded (provenance hard reject; host-injected custom messages and older user speech still fold). Ranges hitting them are refused whole with a split hint; recommended ranges route around them.
 - feat: blocks record verifiedReadings (paths read inside their coverage), rendered next to the summary source line.
+- feat: cache-cost warning in the nudge when reclaimable content is small against the whole context.
+- feat: summaries render with a source line (model-written, not user words); compress below the nudge floor is refused unless a nudge armed it (unprompted gate).
+- changed: recent `read` outputs are protected by default on large windows.
+- chore: vendor acp-kernel 0.0.228 from the upstream monorepo (npm stopped at 0.0.101); latch fingerprint binding rebased into the vendored kernel; stripImages is a no-op (upstream removed the wire strip primitive).
 
 - removed: the dedicated cheap summary model (`compressionModelId`, `/acp compact`, panel Summary model). The main model writes summaries itself; an old `compressionModelId` key in acp.json is ignored as unknown. Idle compact is unchanged.
 - feat: `compress.minNudgeUsagePct` (default 40%, panel: Nudge floor) — soft growth nudges are not injected below this share of the window; pressure and emergency nudges are unaffected. `0` disables.
