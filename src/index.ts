@@ -610,12 +610,13 @@ function wireContextTransform(pi: ExtensionAPI, runtime: AcpRuntime, standDownIf
     }
 
     let nudgeInjected = false;
-    // Hard floor (minNudgeUsagePct, default 40%): soft growth-band nudges
+    // Hard floor (minNudgeUsagePct, default 50%): soft growth-band nudges
     // below the floor are not injected — on a 1M window the kernel's
     // absolute growth step fires at single-digit usage, and folding then
     // pays fidelity/cache costs for window space nobody needs. Pressure
     // (>= maxContextLimitPct) and emergency nudges are unaffected.
     const minNudgeUsagePct = (config.nudge as unknown as Record<string, unknown>).minNudgeUsagePct;
+    if (turn.nudge) runtime.noteContextUsage(sid, turn.nudge.contextUsage);
     const belowNudgeFloor = isBelowNudgeFloor(turn.nudge, config.nudge.maxContextLimitPct, minNudgeUsagePct);
     if (belowNudgeFloor) {
       debug.event("nudge-suppressed", { sid, reason: "below-min-nudge-usage", contextUsage: turn.nudge!.contextUsage, minNudgeUsagePct });
@@ -672,6 +673,7 @@ function wireContextTransform(pi: ExtensionAPI, runtime: AcpRuntime, standDownIf
           ctx.ui.notify(`[ACP nudge → context]${emergency ? " [EMERGENCY]" : ""}\n${rendered.text}${example}`);
         }
         if (!emergency) runtime.markNudgeShown(sid, turnKey, tokenCount);
+        else runtime.armCompress(sid);
         debug.event("nudge-injected", { sid: ctx.sessionManager.getSessionId(), voice: rendered.voice, channels: ["context", debugOn ? "terminal" : null].filter(Boolean), emergency, turnKey, reInject: shownAt !== undefined, text: rendered.text + example });
         // issue #326: persist a compact display-only record so the injection
         // survives restarts (TUI scrollback + session file). One per user turn:
@@ -697,7 +699,8 @@ function wireContextTransform(pi: ExtensionAPI, runtime: AcpRuntime, standDownIf
       const ranges = viableRanges(turn.nudge.compressibleRanges);
       if (ranges.length > 0) {
         const forced = { ...turn.nudge, compressibleRanges: ranges };
-        rebuilt.push(nudgeMessage(forced, turn.state.blocks.filter((b) => b.active), runtime.prompts, activeNudgeSections(runtime, ctx)));
+        runtime.armCompress(sid);
+      rebuilt.push(nudgeMessage(forced, turn.state.blocks.filter((b) => b.active), runtime.prompts, activeNudgeSections(runtime, ctx)));
         logInfo("idle-compact", { sid, event: "nudge-injected", ranges: ranges.length });
       }
     }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { coreOutToAgentMessages } from "../src/messages.js";
-import { inlineBlockSummaries } from "../src/compress-tool.js";
+import { inlineBlockSummaries, SUMMARY_SOURCE_LINE } from "../src/compress-tool.js";
 import type { CompressionBlock, CoreMessage } from "acp-kernel";
 import type { SessionEntry, SessionMessageEntry } from "@earendil-works/pi-coding-agent";
 
@@ -226,7 +226,7 @@ test("inlineBlockSummaries: active block's full summary replaces the kernel stub
   const out = inlineBlockSummaries(stubbedOut(compressArgs()), [block("b1", "tc1", "m00001", "m00009", full)]);
   const content = (callsOf(out[0])[0]!.arguments as { content: Array<{ summary: string }> }).content;
   assert.equal(content.length, 1, "dead range stays dropped");
-  assert.equal(content[0]!.summary, full, "full block summary, not the 200-char stub");
+  assert.equal(content[0]!.summary, SUMMARY_SOURCE_LINE + full, "full block summary, not the 200-char stub");
 });
 
 test("inlineBlockSummaries: string-form content keeps its shape", () => {
@@ -239,7 +239,7 @@ test("inlineBlockSummaries: string-form content keeps its shape", () => {
   );
   const args = callsOf(out[0])[0]!.arguments as { content: string };
   assert.equal(typeof args.content, "string");
-  assert.equal((JSON.parse(args.content) as Array<{ summary: string }>)[0]!.summary, "FULL");
+  assert.equal((JSON.parse(args.content) as Array<{ summary: string }>)[0]!.summary, SUMMARY_SOURCE_LINE + "FULL");
 });
 
 test("inlineBlockSummaries: inactive blocks and other calls are left untouched", () => {
@@ -252,7 +252,7 @@ test("inlineBlockSummaries: inactive blocks and other calls are left untouched",
 test("inlineBlockSummaries: legacy block without refs maps to a single-entry call", () => {
   const out = inlineBlockSummaries(stubbedOut(compressArgs()), [block("b1", "tc1", undefined, undefined, "LEGACY FULL")]);
   const content = (callsOf(out[0])[0]!.arguments as { content: Array<{ summary: string }> }).content;
-  assert.equal(content[0]!.summary, "LEGACY FULL");
+  assert.equal(content[0]!.summary, SUMMARY_SOURCE_LINE + "LEGACY FULL");
 });
 
 test("inlineBlockSummaries: lenient argument shapes the compress tool accepts are covered", () => {
@@ -266,14 +266,14 @@ test("inlineBlockSummaries: lenient argument shapes the compress tool accepts ar
   };
 
   const bare = '{"startId":"m00001","endId":"m00009","summary":"a"},{"startId":"m00020","endId":"m00022","summary":"b"}';
-  assert.deepEqual(summaries(inlineBlockSummaries(wrap({ content: bare }), [block1, block2])), ["m00001=FULL ONE", "m00020=FULL TWO"], "bare objects string");
+  assert.deepEqual(summaries(inlineBlockSummaries(wrap({ content: bare }), [block1, block2])), [`m00001=${SUMMARY_SOURCE_LINE}FULL ONE`, `m00020=${SUMMARY_SOURCE_LINE}FULL TWO`], "bare objects string");
 
   const refs = { content: [{ startRef: "m00001", endRef: "m00009", summary: "a" }, { startRef: "m00020", endRef: "m00022", summary: "b" }] };
-  assert.deepEqual(summaries(inlineBlockSummaries(wrap(refs), [block1, block2])), ["m00001=FULL ONE", "m00020=FULL TWO"], "startRef/endRef keys");
+  assert.deepEqual(summaries(inlineBlockSummaries(wrap(refs), [block1, block2])), [`m00001=${SUMMARY_SOURCE_LINE}FULL ONE`, `m00020=${SUMMARY_SOURCE_LINE}FULL TWO`], "startRef/endRef keys");
 
   const single = { startId: "m00001", endId: "m00009", summary: "a", topic: "t" };
   const out = inlineBlockSummaries(wrap(single), [block1]);
-  assert.deepEqual(summaries(out), ["m00001=FULL ONE"], "top-level single range");
+  assert.deepEqual(summaries(out), [`m00001=${SUMMARY_SOURCE_LINE}FULL ONE`], "top-level single range");
   const args = callsOf(out[0])[0]!.arguments as Record<string, unknown>;
   assert.equal(args.topic, "t", "top-level topic kept");
   assert.equal(args.summary, undefined, "top-level range keys moved into content");

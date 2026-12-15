@@ -335,7 +335,6 @@ export function resolveCompress(
 export const DEFAULT_PRESERVE_RECENT_MESSAGES = 20;
 export const DEFAULT_PRESERVE_RECENT_TOKENS = 50_000;
 /** Default hard floor for soft nudges (see CompressSettings.minNudgeUsagePct). */
-export const DEFAULT_MIN_NUDGE_USAGE_PCT = 0.40;
 /** Windows at or above this size get the 1M-retuned defaults below; smaller
  *  windows keep the kernel defaults they were tuned for. */
 export const LARGE_WINDOW_TOKENS = 500_000;
@@ -362,7 +361,7 @@ export function resolveConfig(adapter: AdapterConfig, liveContextLimit: number, 
     protectedTools: adapter.protectedTools ?? [],
     protectedLatestTools: adapter.protectedLatestTools ?? [],
     neverPreserveRecentTools: adapter.neverPreserveRecentTools,
-    preserveRecentTools: adapter.preserveRecentTools,
+    preserveRecentTools: adapter.preserveRecentTools ?? (limit >= LARGE_WINDOW_TOKENS ? ["read"] : undefined),
     preserveRecentMessages: adapter.preserveRecentMessages ?? (limit >= LARGE_WINDOW_TOKENS ? DEFAULT_PRESERVE_RECENT_MESSAGES : 5),
     preserveRecentTokens: adapter.preserveRecentTokens ?? (limit >= LARGE_WINDOW_TOKENS ? DEFAULT_PRESERVE_RECENT_TOKENS : 5_000),
     ...adapter.coreOverrides,

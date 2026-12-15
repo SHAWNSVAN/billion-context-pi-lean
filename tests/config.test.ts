@@ -60,7 +60,7 @@ test("resolveConfig defaults are retuned for 1M windows when no compress overrid
   assert.equal(cfg.preserveRecentTokens, 50_000);
   assert.equal(cfg.compress.minCompressRange, 20_000);
   assert.equal(cfg.compress.maxSummaryLength, 60_000);
-  assert.equal((cfg.nudge as unknown as Record<string, unknown>).minNudgeUsagePct, 0.40);
+  assert.equal((cfg.nudge as unknown as Record<string, unknown>).minNudgeUsagePct, 0.50);
 });
 
 test("resolveConfig maps compress.minNudgeUsagePct (ratio and percent string)", () => {

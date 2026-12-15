@@ -5,6 +5,7 @@ import { entriesToCoreMessages, extractText } from "../src/messages.js";
 import { prepareHistoryForSend, finalizeOutboundMessages } from "../src/outbound.js";
 import { countThinkingChars } from "../src/reasoning-drop.js";
 import { createAcpExtension } from "../src/index.js";
+import { SUMMARY_SOURCE_LINE } from "../src/compress-tool.js";
 
 type AgentMessage = SessionMessageEntry["message"];
 const user = (text: string): AgentMessage => ({ role: "user", content: text, timestamp: 0 });
@@ -86,7 +87,7 @@ test("history extraction retains custom-user projection and full summary argumen
   assert.equal(out.messages[0]!.role, "user");
   assert.match(extractText(out.messages[0]!.content), /host note/);
   const call = (out.messages[1]!.content as any[]).find((p) => p.type === "toolCall");
-  assert.equal(call.arguments.content[0].summary, summary);
+  assert.equal(call.arguments.content[0].summary, SUMMARY_SOURCE_LINE + summary);
   assert.deepEqual(entries, before);
 });
 

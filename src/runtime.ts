@@ -65,6 +65,14 @@ export interface AcpRuntime {
   prompts: Prompts;
   setPrompts(prompts: Prompts): void;
   markNudgeShown(sid: string, turnKey: string, tokenCount?: number): void;
+  /** Unprompted-gate: a nudge injection (soft/pressure/emergency/idle) arms
+   *  one compress; a successful fold disarms. Spontaneous compress calls
+   *  with no preceding nudge are refused by the compress tool. */
+  armCompress(sid: string): void;
+  compressArmedFor(sid: string): boolean;
+  disarmCompress(sid: string): void;
+  noteContextUsage(sid: string, pct: number): void;
+  contextUsageFor(sid: string): number | undefined;
   nudgeShownFor(sid: string, turnKey: string): boolean;
   /** tokenCount at the last actual nudge injection for this turn, for growth-aware re-inject (issue #269). */
   nudgeShownTokensFor(sid: string, turnKey: string): number | undefined;
@@ -197,7 +205,15 @@ export function createRuntime(adapter: AdapterConfig): AcpRuntime {
   let promptsRef: Prompts = defaultPrompts;
   const nudgeShownTurns = new Map<string, Set<string>>();
   const nudgeShownTokens = new Map<string, Map<string, number>>();
+  const compressArmed = new Set<string>();
+  function armCompress(sid: string): void { compressArmed.add(sid); }
+  function compressArmedFor(sid: string): boolean { return compressArmed.has(sid); }
+  function disarmCompress(sid: string): void { compressArmed.delete(sid); }
+  const contextUsage = new Map<string, number>();
+  function noteContextUsage(sid: string, pct: number): void { contextUsage.set(sid, pct); }
+  function contextUsageFor(sid: string): number | undefined { return contextUsage.get(sid); }
   function markNudgeShown(sid: string, turnKey: string, tokenCount?: number): void {
+    armCompress(sid);
     let turns = nudgeShownTurns.get(sid);
     if (!turns) { turns = new Set(); nudgeShownTurns.set(sid, turns); }
     turns.add(turnKey);
@@ -638,4 +654,4 @@ export function createRuntime(adapter: AdapterConfig): AcpRuntime {
 
   let refused = false;
   let refusalMessage: string | null = null;
-  return { core, store, startSession, releaseSession, noteLatestUserOverLimit, noteDegenerationNotice, get refused() { return refused; }, set refused(v: boolean) { refused = v; }, get refusalMessage() { return refusalMessage; }, set refusalMessage(v: string | null) { refusalMessage = v; }, get adapter() { return adapterRef; }, setAdapter: (a) => { adapterRef = a; }, get prompts() { return promptsRef; }, setPrompts: (p) => { promptsRef = p; }, markNudgeShown, nudgeShownFor, nudgeShownTokensFor, clearNudgeTracking, clearNudgeTokenStamps, markNudgeRecorded, nudgeRecordedFor, noteCompressOutcomes, compressRetryCappedFor, clearCompressRetryTracking, liveContextLimit, configFor, reasoningDropFor, reloadConfig, stateFor, save, acquireLock, overflowFor, overflowDrop, noteSentViewCount, peekSentViewCount, dropSentViewCount, dropProjectionCache, noteDeadCompress, clearDeadCompress, throttleFor, throttleDrop , noteTokenScale, dropTokenScale, noteHostUsage, dropHostUsageSamples, noteSizeDivergence, dropSizeDivergence, noteTerminalEscape, dropTerminalEscape, noteTruncationSkipped, dropTruncationSkipped, stripImagesFor };}
+  return { core, store, startSession, releaseSession, noteLatestUserOverLimit, noteDegenerationNotice, get refused() { return refused; }, set refused(v: boolean) { refused = v; }, get refusalMessage() { return refusalMessage; }, set refusalMessage(v: string | null) { refusalMessage = v; }, get adapter() { return adapterRef; }, setAdapter: (a) => { adapterRef = a; }, get prompts() { return promptsRef; }, setPrompts: (p) => { promptsRef = p; }, markNudgeShown, armCompress, compressArmedFor, disarmCompress, noteContextUsage, contextUsageFor, nudgeShownFor, nudgeShownTokensFor, clearNudgeTracking, clearNudgeTokenStamps, markNudgeRecorded, nudgeRecordedFor, noteCompressOutcomes, compressRetryCappedFor, clearCompressRetryTracking, liveContextLimit, configFor, reasoningDropFor, reloadConfig, stateFor, save, acquireLock, overflowFor, overflowDrop, noteSentViewCount, peekSentViewCount, dropSentViewCount, dropProjectionCache, noteDeadCompress, clearDeadCompress, throttleFor, throttleDrop , noteTokenScale, dropTokenScale, noteHostUsage, dropHostUsageSamples, noteSizeDivergence, dropSizeDivergence, noteTerminalEscape, dropTerminalEscape, noteTruncationSkipped, dropTruncationSkipped, stripImagesFor };}

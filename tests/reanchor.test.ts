@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_REANCHOR, appendReanchor, resolveReanchor } from "../src/reanchor.js";
-import { inlineBlockSummaries } from "../src/compress-tool.js";
+import { inlineBlockSummaries, SUMMARY_SOURCE_LINE } from "../src/compress-tool.js";
 import { resolveCompress } from "../src/config.js";
 import type { CompressionBlock } from "acp-kernel";
 
@@ -47,8 +47,8 @@ test("inlineBlockSummaries: re-anchor rides only the newest active block", () =>
   const messages = [compressMessage("tc1", "b1"), compressMessage("tc2", "b2")];
   const out = inlineBlockSummaries(messages, blocks, DEFAULT_REANCHOR);
   assert.deepEqual(summariesOf(out as never[]), [
-    "old summary",
-    `new summary\n${DEFAULT_REANCHOR}`,
+    `${SUMMARY_SOURCE_LINE}old summary`,
+    `${SUMMARY_SOURCE_LINE}new summary\n${DEFAULT_REANCHOR}`,
   ]);
   // Stored summaries untouched: re-rendering is byte-stable, no stacking.
   const again = inlineBlockSummaries(messages, blocks, DEFAULT_REANCHOR);
@@ -60,9 +60,9 @@ test("inlineBlockSummaries: reanchor null/undefined leaves summaries plain", () 
   const blocks = [block("b1", "tc1", "only summary")];
   const messages = [compressMessage("tc1", "b1")];
   assert.deepEqual(summariesOf(inlineBlockSummaries(messages, blocks, null) as never[]),
-    ["only summary"]);
+    [`${SUMMARY_SOURCE_LINE}only summary`]);
   assert.deepEqual(summariesOf(inlineBlockSummaries(messages, blocks) as never[]),
-    ["only summary"]);
+    [`${SUMMARY_SOURCE_LINE}only summary`]);
 });
 
 test("compress.reanchor survives resolveCompress merge (global/provider/model)", () => {

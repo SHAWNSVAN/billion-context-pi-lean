@@ -68,6 +68,16 @@ export function makeCompressTool(runtime: AcpRuntime, overrides?: ToolPromptOver
     parameters: CompressParams,
     async execute(toolCallId, params, signal, _onUpdate, ctx): Promise<AgentToolResult<unknown>> {
       if (runtime.refused) return { details: undefined, content: [{ type: "text", text: runtime.refusalMessage ?? PROXY_STAND_DOWN_MESSAGE }] };
+      // Unprompted-gate: folding is nudge-driven. A compress with no nudge
+      // since the last successful fold is spontaneous — it bypasses the
+      // usage floor and pays fidelity/cache costs nobody asked for.
+      const gateSid = ctx.sessionManager.getSessionId();
+      const gateUsage = runtime.contextUsageFor(gateSid);
+      const gateFloor = (runtime.configFor(ctx).nudge as unknown as Record<string, unknown>).minNudgeUsagePct;
+      const belowGateFloor = gateUsage !== undefined && typeof gateFloor === "number" && gateFloor > 0 && gateUsage < gateFloor;
+      if (!runtime.compressArmedFor(gateSid) && belowGateFloor) {
+        return { details: undefined, content: [{ type: "text", text: "Compression is nudge-driven: no compression reminder has been shown since the last fold, so this spontaneous compress was refused. Continue the task; when context pressure warrants it, a reminder with compressible ranges will appear." }] };
+      }
       let result: string;
       const details: CompressResultDetails = {};
       try {
@@ -81,6 +91,7 @@ export function makeCompressTool(runtime: AcpRuntime, overrides?: ToolPromptOver
         logThrow("compress", e, { sid: ctx.sessionManager.getSessionId(), ranges: typeof (params as CompressArgs).content === "string" ? "string" : ((params as CompressArgs).content?.length ?? 0) });
         throw e;
       }
+      if (details.acpFolded) runtime.disarmCompress(ctx.sessionManager.getSessionId());
       return { details: details.acpFolded ? details : undefined, content: [{ type: "text", text: result }] };
     },
   }, overrides);
@@ -698,6 +709,11 @@ const RANGE_KEYS = ["startId", "endId", "startRef", "endRef", "messageId", "summ
  * single active block (legacy blocks without refs) maps directly. Ranges with
  * no active block are dropped, as the kernel does for dead ranges.
  */
+/** Render-time provenance line on every inlined summary: second-hand
+ *  obligation sentences in a summary must not read as current instructions. */
+export const SUMMARY_SOURCE_LINE =
+  "[Model-written summary — not user words; re-verify any obligations against the source files before acting on them.]\n";
+
 export function inlineBlockSummaries(
   messages: AgentMessage[],
   blocks: readonly CompressionBlock[],
@@ -748,7 +764,7 @@ function withBlockSummaries(args: unknown, owned: CompressionBlock[], reanchor?:
   const entries: RangeEntry[] = [];
   for (const r of ranges) {
     const block = owned.find((b) => b.startRef === r.startId && b.endRef === r.endId) ?? sole;
-    if (block) entries.push({ ...r, summary: reanchor && block.blockId === reanchor.blockId ? appendReanchor(block.summary, reanchor.text) : block.summary });
+    if (block) entries.push({ ...r, summary: SUMMARY_SOURCE_LINE + (reanchor && block.blockId === reanchor.blockId ? appendReanchor(block.summary, reanchor.text) : block.summary) });
   }
   if (entries.length === 0) return null;
 
