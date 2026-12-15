@@ -50,7 +50,7 @@ test("outbound provider view stays byte-stable across context rounds; compressio
     const views: any[][] = [];
     const ctxOf = () => fakeCtx(entries, stateFile);
     const runRound = async () => {
-        const res = await handlers.get("context")![0]!({ type: "context", messages: entries.map((e) => ({ role: e.message.role, content: [{ type: "text", text: e.message.content }], timestamp: 0 })) }, ctxOf());
+        const res = await handlers.get("context")![0]!({ type: "context", messages: entries.filter((e) => e.message).map((e) => ({ role: e.message.role, content: [{ type: "text", text: e.message.content }], timestamp: 0 })) }, ctxOf());
         views.push(res.messages);
         return res;
     };
