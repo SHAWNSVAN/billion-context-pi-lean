@@ -29,11 +29,13 @@ function captureApi() {
 
 function userMsg(n: number) {
   return {
-    type: "message",
+    type: "custom_message",
+    customType: "test-history",
     id: "e" + n,
     parentId: null,
     timestamp: "",
-    message: { role: "user", content: body(n), timestamp: Date.now() },
+    content: body(n),
+    display: true,
   };
 }
 

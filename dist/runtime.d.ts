@@ -48,6 +48,14 @@ export interface AcpRuntime {
     prompts: Prompts;
     setPrompts(prompts: Prompts): void;
     markNudgeShown(sid: string, turnKey: string, tokenCount?: number): void;
+    /** Unprompted-gate: a nudge injection (soft/pressure/emergency/idle) arms
+     *  one compress; a successful fold disarms. Spontaneous compress calls
+     *  with no preceding nudge are refused by the compress tool. */
+    armCompress(sid: string): void;
+    compressArmedFor(sid: string): boolean;
+    disarmCompress(sid: string): void;
+    noteContextUsage(sid: string, pct: number): void;
+    contextUsageFor(sid: string): number | undefined;
     nudgeShownFor(sid: string, turnKey: string): boolean;
     /** tokenCount at the last actual nudge injection for this turn, for growth-aware re-inject (issue #269). */
     nudgeShownTokensFor(sid: string, turnKey: string): number | undefined;

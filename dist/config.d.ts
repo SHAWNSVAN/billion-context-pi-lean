@@ -69,6 +69,12 @@ export interface CompressSettings {
      *  model can get its own minutes or be switched off. `true`/`false` set
      *  `enabled` only. */
     idleCompact?: boolean | IdleCompactConfig;
+    /** Post-fold re-anchor line appended at render time to the newest active
+     *  block's summary (see src/reanchor.ts). Unset = default line telling the
+     *  model to re-read the current Unit/task file and check git status before
+     *  continuing from folded context; "" disables; any other string is used
+     *  verbatim. Zero resident cost: only folded summaries carry it. */
+    reanchor?: string;
 }
 /** Per-provider compression overrides. Carries the same tuning fields as the
  *  global level, plus an optional per-model map keyed by model id. */

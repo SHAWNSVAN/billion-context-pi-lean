@@ -23,7 +23,7 @@ function captureApi() {
 }
 
 function userMsg(id: string, text: string) {
-  return { type: "message", id, parentId: null, timestamp: "", message: { role: "user", content: text, timestamp: Date.now() } };
+  return { type: "custom_message", customType: "test-history", id, parentId: null, timestamp: "", content: text, display: true }; // Lean L4: fixture history is host-provenance so folds can span it
 }
 
 async function cleanState() {

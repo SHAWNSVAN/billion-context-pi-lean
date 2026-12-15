@@ -6,12 +6,13 @@ type AgentMessage = SessionMessageEntry["message"];
 /** Phase 1: rewrite persisted history only. No nudge or live-only host tail may
  * enter this phase: a synthetic user message would falsely close an in-flight
  * compress round (#348). Rebuilds never modify the persisted entry objects. */
-export declare function prepareHistoryForSend({ messages, blocks, entries, reasoningDrop, degenerationGuard }: {
+export declare function prepareHistoryForSend({ messages, blocks, entries, reasoningDrop, degenerationGuard, reanchor }: {
     messages: CoreMessage[];
     blocks: CompressionBlock[];
     entries: SessionEntry[];
     reasoningDrop: CompressReasoningConfig;
     degenerationGuard?: boolean | DegenerationGuardConfig;
+    reanchor?: string | null;
 }): {
     messages: import("@earendil-works/pi-agent-core").AgentMessage[];
     droppedThinkingChars: number;

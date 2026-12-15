@@ -92,7 +92,7 @@ test("history extraction retains custom-user projection and full summary argumen
 });
 
 test("status and panel cannot spend an overflow emergency before the actual send, which consumes it once", async () => {
-  const entries = Array.from({ length: 9 }, (_, i) => entry(`e${i}`, user(`completed task ${i}: ` + "abcd ".repeat(1200))));
+  const entries = Array.from({ length: 9 }, (_, i) => ({ type: "custom_message", customType: "test-history", id: `e${i}`, parentId: null, timestamp: "", content: `completed task ${i}: ` + "abcd ".repeat(1200), display: true }));
   const handlers = new Map<string, ((event: any, ctx: any) => any)[]>();
   const tools: any[] = [];
   const commands = new Map<string, any>();
@@ -110,7 +110,7 @@ test("status and panel cannot spend an overflow emergency before the actual send
   await tools.find((t) => t.name === "acp_status").execute("status", {}, undefined, undefined, ctx);
   (globalThis as Record<string, unknown>).CURRENT_VERSION ??= "0.0.0-test";
   await commands.get("acp").handler("", ctx);
-  const event = { messages: entries.map((e) => e.message) };
+  const event = { messages: entries.map((e: any) => ({ role: "user", content: e.content, timestamp: 0 })) };
   const send = handlers.get("context")![0]!;
   const emergencyCount = (out: any) => out.messages.filter((m: AgentMessage) => m.role === "user" && extractText(m.content).includes("Context limit reached")).length;
   assert.equal(emergencyCount(await send(event, ctx)), 1, "read-only paths leave the arm for the first actual send");

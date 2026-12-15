@@ -29,7 +29,7 @@ function captureApi() {
 }
 
 function userMsg(id: string, text: string) {
-  return { type: "message", id, parentId: null, timestamp: "", message: { role: "user", content: text, timestamp: Date.now() } };
+  return { type: "custom_message", customType: "test-history", id, parentId: null, timestamp: "", content: text, display: true }; // Lean L4: fixture history is host-provenance so folds can span it
 }
 
 // Valid Pi session JSONL (header + linear chain) on disk so SessionManager.open can parse it.
@@ -67,7 +67,7 @@ async function setupSession(stateFile: string) {
   const longText = "This is a detailed message that needs to be compressed. ".repeat(130);
   const filler = (n: string) => `filler ${n} `.repeat(400);
   const entries = [
-    userMsg("e1", "Initial short prompt."),
+    { type: "message", id: "e1", parentId: null, timestamp: "", message: { role: "user", content: "Initial short prompt.", timestamp: Date.now() } },
     userMsg("e2", longText), userMsg("e3", filler("three")),
     userMsg("e4", filler("four")), userMsg("e5", filler("five")),
     userMsg("e6", filler("six")), userMsg("e7", filler("seven")),

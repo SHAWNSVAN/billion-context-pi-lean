@@ -569,6 +569,7 @@ async function handleCompress(args: CompressArgs, runtime: AcpRuntime, ctx: Exte
         `Use search_context or decompress to retrieve details, or pick a range containing uncompressed messages (acp_status lists compressible ranges).`,
     );
   }
+  attachVerifiedReadings(changedBlocks, state.blocks, messages);
   await runtime.save(applied.state, ctx);
   const { blocksCreated, tokensCompressed, errors, warnings } = applied.result;
   if (detailsOut && changedBlocks.length > 0) {
@@ -709,6 +710,43 @@ const RANGE_KEYS = ["startId", "endId", "startRef", "endRef", "messageId", "summ
  * single active block (legacy blocks without refs) maps directly. Ranges with
  * no active block are dropped, as the kernel does for dead ranges.
  */
+/** Lean verifiedReadings: paths read inside a block, collected at fold
+ * time from read tool-calls in its coverage (merged from consumed blocks),
+ * rendered at read time — stored summary untouched, byte-stable. */
+export function verifiedReadingsLine(block: CompressionBlock): string {
+  return block.verifiedReadings?.length
+    ? `Verified readings in this block: ${block.verifiedReadings.join(", ")}\n`
+    : "";
+}
+
+const READ_PATH_RE = /"path"\s*:\s*"((?:[^"\\]|\\.)*)"/;
+export function attachVerifiedReadings(
+  changed: CompressionBlock[],
+  priorBlocks: readonly CompressionBlock[],
+  messages: readonly { id: string; contentType: string; toolName?: string; text?: string }[],
+): void {
+  if (changed.length === 0) return;
+  const byId = new Map(messages.map((m) => [m.id, m]));
+  const priorById = new Map(priorBlocks.map((b) => [b.blockId, b]));
+  for (const block of changed) {
+    const paths: string[] = [];
+    const seen = new Set<string>();
+    const add = (p: string) => { if (p && !seen.has(p) && paths.length < 20) { seen.add(p); paths.push(p); } };
+    for (const p of block.verifiedReadings ?? []) add(p);
+    for (const id of block.directBlockIds) {
+      for (const p of priorById.get(id)?.verifiedReadings ?? []) add(p);
+    }
+    for (const id of block.effectiveMessageIds) {
+      const m = byId.get(id);
+      if (!m || m.contentType !== "tool-call" || m.toolName !== "read") continue;
+      const match = READ_PATH_RE.exec(m.text ?? "");
+      if (!match) continue;
+      try { add(JSON.parse(`"${match[1]}"`) as string); } catch { /* unparseable: skip, never guess */ }
+    }
+    if (paths.length > 0) block.verifiedReadings = paths;
+  }
+}
+
 /** Render-time provenance line on every inlined summary: second-hand
  *  obligation sentences in a summary must not read as current instructions. */
 export const SUMMARY_SOURCE_LINE =
@@ -764,7 +802,7 @@ function withBlockSummaries(args: unknown, owned: CompressionBlock[], reanchor?:
   const entries: RangeEntry[] = [];
   for (const r of ranges) {
     const block = owned.find((b) => b.startRef === r.startId && b.endRef === r.endId) ?? sole;
-    if (block) entries.push({ ...r, summary: SUMMARY_SOURCE_LINE + (reanchor && block.blockId === reanchor.blockId ? appendReanchor(block.summary, reanchor.text) : block.summary) });
+    if (block) entries.push({ ...r, summary: SUMMARY_SOURCE_LINE + verifiedReadingsLine(block) + (reanchor && block.blockId === reanchor.blockId ? appendReanchor(block.summary, reanchor.text) : block.summary) });
   }
   if (entries.length === 0) return null;
 

@@ -811,3 +811,22 @@ function isObjWith(v: unknown, key: string, value: unknown): boolean {
     (v as Record<string, unknown>)[key] === value
   );
 }
+
+/** Lean: how many recent verbatim user messages are hard-protected. */
+export const PROTECTED_USER_MESSAGES = 5;
+
+/** Ids of the most recent uncovered provenance-"user" messages. */
+export function recentUserMessageIds(
+  messages: readonly CoreMessage[],
+  covered: Set<string>,
+  limit: number = PROTECTED_USER_MESSAGES,
+): Set<string> {
+  const ids: string[] = [];
+  for (let i = messages.length - 1; i >= 0 && ids.length < limit; i--) {
+    const msg = messages[i]!;
+    if (msg.provenance !== "user") continue;
+    if (covered.has(msg.id)) continue;
+    ids.push(msg.id);
+  }
+  return new Set(ids);
+}

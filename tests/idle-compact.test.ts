@@ -10,7 +10,7 @@ const MODEL = { provider: "openai", id: "gpt-test", api: "openai-responses", con
 const MID = "lorem ".repeat(8000);
 
 function msg(id: string, role: string, text: string) {
-  return { type: "message", id, parentId: null, timestamp: "", message: { role, content: text, timestamp: Date.now() } };
+  if (role === "user") return { type: "custom_message", customType: "test-history", id, parentId: null, timestamp: "", content: text, display: true }; return { type: "message", id, parentId: null, timestamp: "", message: { role, content: text, timestamp: Date.now() } };
 }
 
 // Compressible mass above the 5K minPressureBenefit floor at ~17%

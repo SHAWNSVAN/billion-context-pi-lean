@@ -70,7 +70,7 @@ export function entriesToCoreMessages(entries: SessionEntry[]): CoreMessage[] {
       if (isCustomMessageEntry(entry)) {
         const text = extractText(entry.content);
         if (text.length > 0) {
-          out.push({ id: entry.id, role: "user", contentType: "text", text });
+          out.push({ id: entry.id, role: "user", contentType: "text", text, provenance: "host" });
         }
       }
       continue;
@@ -211,7 +211,7 @@ export class EntryProjectionCache {
           this.cores.push(...projectMessage(entry.message, entry.id));
         } else if (isCustomMessageEntry(entry)) {
           const text = extractText(entry.content);
-          if (text.length > 0) this.cores.push({ id: entry.id, role: "user", contentType: "text", text });
+          if (text.length > 0) this.cores.push({ id: entry.id, role: "user", contentType: "text", text, provenance: "host" });
         }
       }
       this.count = entries.length;
@@ -238,7 +238,7 @@ function projectMessage(message: AgentMessage, id: string): CoreMessage[] {
   const msg = message as AnyMessage;
   const role = msg.role;
   if (role === "user") {
-    return [{ id, role: "user", contentType: "text", text: extractText(msg.content) }];
+    return [{ id, role: "user", contentType: "text", text: extractText(msg.content), provenance: "user" }];
   }
   if (role === "toolResult") {
     return [{
@@ -286,7 +286,7 @@ function projectMessage(message: AgentMessage, id: string): CoreMessage[] {
   }
   const customText = extractText(msg.content) || fallbackText(msg);
   return customText.length > 0
-    ? [{ id, role: "user", contentType: "text", text: customText }]
+    ? [{ id, role: "user", contentType: "text", text: customText, provenance: "host" }]
     : [];
 }
 

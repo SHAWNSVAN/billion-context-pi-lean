@@ -85,7 +85,11 @@ export interface LatestUserGuardResult {
  *  Undo that truncation and give the reclaimed budget to the other candidates
  *  (the kernel's own truncator, run with the user message hidden). */
 export declare function protectLatestUserMessage(inMessages: CoreMessage[], outMessages: CoreMessage[], config: Config, tokenCount: number): LatestUserGuardResult;
-/** Persist the final guarded view, not the kernel's intermediate truncation.
- * Keep this fingerprint tuple in sync with the pinned kernel patch. */
+/** Kernel 0.0.228 owns the emergency-truncate latch (content-bound refs,
+ * replay before the watermark check). The adapter reconciles it with the
+ * final guarded view: prune entries restored whole (latest-user protection,
+ * context_edit correction — persisting those clips would replay them next
+ * turn and fight the guard), and latch alternate clips the guard itself
+ * created, which the kernel never saw. */
 export declare function rememberEmergencyTruncation(inMessages: CoreMessage[], outMessages: CoreMessage[], state: CompressionState): void;
 export {};

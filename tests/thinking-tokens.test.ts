@@ -142,7 +142,7 @@ test("nudge fires when thinking pushes the sent view past the window", async () 
       id: `f${i}`,
       parentId: null,
       timestamp: "",
-      message: { role: i % 2 ? "assistant" : "user", content: `${i} ${filler}`, timestamp: Date.now() },
+      message: { role: "assistant", content: `${i} ${filler}`, timestamp: Date.now() },
     })),
     // Old thinking-heavy turns sit outside the recent-protection window, so
     // their (now-metered) volume is compressible pending for the benefit floor.
@@ -170,7 +170,7 @@ test("identical session without thinking stays quiet (control)", async () => {
       id: `f${i}`,
       parentId: null,
       timestamp: "",
-      message: { role: i % 2 ? "assistant" : "user", content: `${i} ${filler}`, timestamp: Date.now() },
+      message: { role: "assistant", content: `${i} ${filler}`, timestamp: Date.now() },
     })),
     ...Array.from({ length: 40 }, (_, i) => ({
       type: "message",

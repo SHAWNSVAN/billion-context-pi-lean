@@ -18,6 +18,7 @@ import {
   isMessageProtected,
   collectAgedCompressCallIds,
   lastUserAnchor,
+  recentUserMessageIds,
 } from "./protected.js";
 import type { LatestProtected } from "./protected.js";
 import {
@@ -324,6 +325,30 @@ export function projectUnit(input: UnitProjectionInput): UnitProjection {
     input.config,
     shared,
   );
+
+  // Lean provenance hard reject: a range directly covering verbatim human
+  // messages (provenance "user") is refused whole — no carve, no truncate.
+  // Messages already covered by an active block are not in directMessageIds,
+  // so refold/merge of legacy blocks containing user speech still works.
+  const protectedUserIds = recentUserMessageIds(
+    input.messages,
+    input.preExistingCoverage,
+  );
+  const userHitIds = directMessageIds.filter((id) => protectedUserIds.has(id));
+  if (userHitIds.length > 0) {
+    const hitRefs = userHitIds
+      .map((id) => input.state.messageRefs.byRaw[id] ?? id)
+      .join(", ");
+    return finish({
+      fatal: {
+        kind: "split",
+        error: new Error(
+          `Range ${input.startRef}..${input.endRef} contains verbatim user message(s) ${hitRefs} — recent user speech is never folded. Split the range around them: fold the messages before and after each user message as separate ranges, or shrink the range to exclude them. Nothing was compressed.`,
+        ),
+      },
+    });
+  }
+
 
   // filterProtectedToolMessages drops protected tool calls (and their paired
   // results) from the compressible set. They must also leave effectiveMessageIds,

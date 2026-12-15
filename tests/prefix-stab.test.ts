@@ -22,7 +22,7 @@ function captureApi() {
 }
 
 function entry(id: string, role: string, text: string) {
-    return { type: "message", id, parentId: null, timestamp: "", message: { role, content: text, timestamp: 0 } };
+    if (role === "user") return { type: "custom_message", customType: "test-history", id, parentId: null, timestamp: "", content: text, display: true }; return { type: "message", id, parentId: null, timestamp: "", message: { role, content: text, timestamp: 0 } };
 }
 
 function fakeCtx(entries: any[], stateFile: string) {

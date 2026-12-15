@@ -32,6 +32,7 @@ import {
   isMessageProtectedWithPairing,
   isNeverPreserveRecent,
   lastUserAnchor,
+  recentUserMessageIds,
 } from "./protected.js";
 import { countMessageTokens, defaultCountTokens } from "./tokenize.js";
 import { classifyTurnMessages } from "./turn-anchors.js";
@@ -114,6 +115,14 @@ export function computeProtectedRefs(
     const ref = state.messageRefs.byRaw[msg.id];
     if (!ref || ref === "BLOCKED") continue;
     visible.push({ ref, tokens: countMessageTokens(msg, countTokens) });
+  }
+
+  // Rule 0 (Lean): the most recent verbatim human messages are protected,
+  // independent of the preserve switches — recommended ranges must route
+  // around them, never span them. Older user speech folds normally.
+  for (const id of recentUserMessageIds(messages, covered)) {
+    const ref = state.messageRefs.byRaw[id];
+    if (ref && ref !== "BLOCKED") result.add(ref);
   }
 
   // Rule 1: last N messages

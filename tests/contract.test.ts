@@ -15,8 +15,8 @@ test("saved sidecar carries schemaVersion/producer and BcpBlockV1-shaped blocks"
   const stateFile = tmpPath("pai-acp-contract.session.json");
   await rm(`${stateFile}.acp.json`, { force: true });
   const entries = [
-    { type: "message", id: "e1", parentId: null, timestamp: "", message: { role: "user", content: "中".repeat(6000), timestamp: Date.now() } },
-    { type: "message", id: "e2", parentId: null, timestamp: "", message: { role: "user", content: "中".repeat(6000), timestamp: Date.now() } },
+    { type: "custom_message", customType: "test-history", id: "e1", parentId: null, timestamp: "", content: "中".repeat(6000), display: true },
+    { type: "custom_message", customType: "test-history", id: "e2", parentId: null, timestamp: "", content: "中".repeat(6000), display: true },
   ];
   const ctx = fakeCtx(entries, stateFile);
   ctx.__setUsage(100_000);

@@ -56,11 +56,13 @@ const imgEntry = (id: string) => ({
 });
 
 const textEntry = (id: string, text: string) => ({
-  type: "message",
+  type: "custom_message",
+  customType: "test-history",
   id,
   parentId: null,
   timestamp: "",
-  message: { role: "user", content: text, timestamp: Date.now() },
+  content: text,
+  display: true,
 });
 
 test("countImageBlocks counts only image blocks", () => {
@@ -153,7 +155,7 @@ test("emergency nudge fires when images push the sent view past the window", asy
       id: `f${i}`,
       parentId: null,
       timestamp: "",
-      message: { role: i % 2 ? "assistant" : "user", content: `${i} ${filler}`, timestamp: Date.now() },
+      message: { role: "assistant", content: `${i} ${filler}`, timestamp: Date.now() },
     })),
     ...Array.from({ length: 8 }, (_, i) => imgEntry(`e${i}`)),
   ];

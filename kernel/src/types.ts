@@ -52,6 +52,11 @@ export interface CoreMessage {
    *  The render path only ever READS this stored value — it never calls
    *  Date.now() itself (prefix-cache invariant). */
   ts?: number;
+  /** Lean provenance: "user" = verbatim human speech, never foldable
+   * (full-history hard reject in unit-projection + Rule 0 protection in
+   * recommend); "host" = host-injected/custom content projected as a user
+   * message, foldable. Absent = unknown (legacy/other hosts), foldable. */
+  provenance?: "user" | "host";
 }
 
 export type CompressionTier = 1 | 2 | 3;
@@ -126,6 +131,10 @@ export interface CompressionBlock {
    *  Undefined = unstamped traffic or provably-loose coverage; never guessed. */
   startSeq?: number;
   endSeq?: number;
+  /** Lean: file paths read (read tool) inside this block's coverage,
+   * collected by the adapter at fold time. Rendered next to the summary
+   * source line; never part of the stored summary. */
+  verifiedReadings?: string[];
 }
 
 /** A compression block's current ref span, pre-resolved for display. */

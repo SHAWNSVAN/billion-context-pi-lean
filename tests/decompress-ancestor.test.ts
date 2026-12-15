@@ -23,7 +23,7 @@ function captureApi() {
 }
 
 function userMsg(id: string, text: string) {
-  return { type: "message", id, parentId: null, timestamp: "", message: { role: "user", content: text, timestamp: Date.now() } };
+  return { type: "custom_message", customType: "test-history", id, parentId: null, timestamp: "", content: text, display: true }; // Lean L4: fixture history is host-provenance so folds can span it
 }
 
 async function writeJsonl(file: string, sessionId: string, entries: unknown[], parentSession?: string) {
@@ -181,7 +181,7 @@ test("loadAncestorEntries: nearest ancestor wins on duplicate ids; missing file 
 
     const found = await loadAncestorEntries(leaf, new Set(["dup"]));
     assert.equal(found.length, 1);
-    assert.ok((found[0]!.message as any).content.includes("MID version"), "nearest ancestor wins");
+    assert.ok(String((found[0] as any).content).includes("MID version"), "nearest ancestor wins");
 
     const none = await loadAncestorEntries(path.join(dir, "does-not-exist.jsonl"), new Set(["dup"]));
     assert.deepEqual(none, [], "unreadable start file → no ancestors");

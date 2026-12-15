@@ -336,6 +336,8 @@ export {
 export * from "./filter/index.js";
 
 export { VIABLE_RANGE_MIN_TOKENS, viableRanges } from "./viable.js";
+// Lean: exported for provenance-guard tests (Rule 0 protection).
+export { computeProtectedRefs, buildCompressibleRanges } from "./recommend.js";
 export {
   classifyTurn,
   verbosityDirective,

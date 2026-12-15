@@ -28,7 +28,7 @@ function captureApi() {
 }
 
 function entry(id: string, role: string, text: string) {
-    return { type: "message", id, parentId: null, timestamp: "", message: { role, content: text, timestamp: 0 } };
+    if (role === "user") return { type: "custom_message", customType: "test-history", id, parentId: null, timestamp: "", content: text, display: true }; return { type: "message", id, parentId: null, timestamp: "", message: { role, content: text, timestamp: 0 } };
 }
 
 function assistantCallEntry(id: string, toolCallId: string, ranges: Array<{ startId: string; endId: string; summary: string }>) {
@@ -80,7 +80,7 @@ function fakeCtx(entries: any[], stateFile: string, sid: string, cwd: string) {
 }
 
 function eventOf(entries: any[]) {
-    return { type: "context", messages: entries.map((e) => ({ role: e.message.role, content: [{ type: "text", text: e.message.content }], timestamp: 0 })) };
+    return { type: "context", messages: entries.map((e) => e.type === "custom_message" ? { role: "user", content: [{ type: "text", text: e.content }], timestamp: 0 } : { role: e.message.role, content: [{ type: "text", text: e.message.content }], timestamp: 0 }) };
 }
 
 for (const facade of [false, true]) for (const mode of ["inline", "file", "error", "empty", "message", "other-op"]) test(

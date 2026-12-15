@@ -82,5 +82,18 @@ type AgentMessage = SessionMessageEntry["message"];
  * single active block (legacy blocks without refs) maps directly. Ranges with
  * no active block are dropped, as the kernel does for dead ranges.
  */
-export declare function inlineBlockSummaries(messages: AgentMessage[], blocks: readonly CompressionBlock[]): AgentMessage[];
+/** Lean verifiedReadings: paths read inside a block, collected at fold
+ * time from read tool-calls in its coverage (merged from consumed blocks),
+ * rendered at read time — stored summary untouched, byte-stable. */
+export declare function verifiedReadingsLine(block: CompressionBlock): string;
+export declare function attachVerifiedReadings(changed: CompressionBlock[], priorBlocks: readonly CompressionBlock[], messages: readonly {
+    id: string;
+    contentType: string;
+    toolName?: string;
+    text?: string;
+}[]): void;
+/** Render-time provenance line on every inlined summary: second-hand
+ *  obligation sentences in a summary must not read as current instructions. */
+export declare const SUMMARY_SOURCE_LINE = "[Model-written summary \u2014 not user words; re-verify any obligations against the source files before acting on them.]\n";
+export declare function inlineBlockSummaries(messages: AgentMessage[], blocks: readonly CompressionBlock[], reanchor?: string | null): AgentMessage[];
 export {};

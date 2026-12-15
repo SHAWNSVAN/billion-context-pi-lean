@@ -9,7 +9,7 @@ import { rebuildStateFromLog } from "../src/state-rebuild.js";
 import type { AdapterConfig } from "../src/config.js";
 
 const summary = "Detailed summary retaining the original findings, decisions and pending work, with sufficient length to pass the summary gate.";
-const entry = (id: string, role: string, text: string): any => ({ type: "message", id, parentId: null, timestamp: "2026-11-04T00:00:00Z", message: { role, content: role === "user" ? text : [{ type: "text", text }], timestamp: 1, stopReason: "stop", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 } } });
+const entry = (id: string, role: string, text: string): any => role === "user" ? { type: "custom_message", customType: "test-history", id, parentId: null, timestamp: "2026-11-04T00:00:00Z", content: text, display: true } : ({ type: "message", id, parentId: null, timestamp: "2026-11-04T00:00:00Z", message: { role, content: [{ type: "text", text }], timestamp: 1, stopReason: "stop", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 } } });
 const textOf = (m: any): string => typeof m?.content === "string" ? m.content : (m?.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n");
 function harness(entries: any[], file: string, adapter: AdapterConfig = {}) {
   const handlers = new Map<string, any[]>();

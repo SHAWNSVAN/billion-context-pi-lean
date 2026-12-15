@@ -21,7 +21,7 @@ function captureApi() {
 }
 
 function userMsg(id: string, text: string, ts?: number) {
-  return { type: "message", id, parentId: null, timestamp: ts ? new Date(ts).toISOString() : "", message: { role: "user", content: text, timestamp: ts ?? Date.now() } };
+  return { type: "custom_message", customType: "test-history", id, parentId: null, timestamp: ts ? new Date(ts).toISOString() : "", content: text, display: true };
 }
 
 function assistantMsg(id: string, text: string, usage: Record<string, number>, ts: number) {

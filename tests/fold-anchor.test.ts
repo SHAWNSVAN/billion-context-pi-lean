@@ -153,7 +153,7 @@ function hookCtx(entries: any[], stateFile: string) {
   };
 }
 
-const entry = (id: string, text: string) => ({ type: "message", id, parentId: null, timestamp: "", message: { role: "user", content: text, timestamp: Date.now() } });
+const entry = (id: string, text: string) => ({ type: "custom_message", customType: "test-history", id, parentId: null, timestamp: "", content: text, display: true });
 
 // Wire payload: item 1 carries ref m00001, item 2 is past every start used here.
 const wire = () => ({ model: "claude-test", input: [{ role: "developer", content: "sys" }, user("q1" + tag("m00001")), user("later" + tag("m00009"))] });

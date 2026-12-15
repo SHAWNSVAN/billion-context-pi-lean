@@ -1,4 +1,4 @@
-import type { StripProtocol } from "acp-kernel/wire";
+export type StripProtocol = "anthropic" | "openai" | "responses" | null;
 /** Map pi-ai's Api id to the kernel wire dialect. Only dialects the kernel
  *  strip primitive explicitly supports are mapped; everything else returns
  *  null (= no-op), so exotic or future APIs are never mangled. */
