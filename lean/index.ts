@@ -110,25 +110,20 @@ const PROMPT_SECTION = "acp_context";
 
 // Pi >= 1.x maps a returned systemPrompt to forceSystemPrompt, which drops
 // every later extension's appendSystemPrompt/sections (load-order dependent;
-// upstream #630). Add a named section instead. Fall back to returning the
-// composed prompt on older hosts or when another extension already forced it.
-// Older hosts (e.g. Pi 0.83) accept systemPromptOptions but never render
-// sections; their event.systemPrompt is a plain string, while hosts that render
-// sections expose it as a getter over the options. Keep the section only if the
-// rendered prompt picks it up.
-function injectSystemPrompt(event: PromptEvent, prompt: string): { systemPrompt: string } | undefined {
+// upstream #630). Inject a named section instead; if another extension
+// already forced the prompt, append to that string in place. Hosts without
+// systemPromptOptions (legacy Pi, oh-my-pi) get no resident prompt: support
+// dropped deliberately, no return-systemPrompt fallback.
+function injectSystemPrompt(event: PromptEvent, prompt: string): void {
   const options = event.systemPromptOptions;
-  if (options && typeof options === "object" && options.forceSystemPrompt === undefined) {
-    const before = options.sections;
-    options.sections = { ...(before ?? {}), [PROMPT_SECTION]: prompt };
-    const rendered = event.systemPrompt;
-    if (typeof rendered === "string" && rendered.includes(prompt)) return undefined;
-    if (before === undefined) delete options.sections;
-    else options.sections = before;
+  if (!options || typeof options !== "object") return;
+  if (options.forceSystemPrompt !== undefined) {
+    if (!options.forceSystemPrompt.includes(prompt)) {
+      options.forceSystemPrompt = `${options.forceSystemPrompt}\n\n${prompt}`;
+    }
+    return;
   }
-  const base = event.systemPrompt;
-  const text = Array.isArray(base) ? base.join("\n") : typeof base === "string" ? base : "";
-  return { systemPrompt: `${text}\n\n${prompt}` };
+  options.sections = { ...(options.sections ?? {}), [PROMPT_SECTION]: prompt };
 }
 
 function appendText(content: unknown, line: string): unknown {
@@ -449,7 +444,8 @@ export function createLeanAcpExtension(
               const upstreamResult = await handler(event, ...rest);
               if (upstreamResult === undefined) return undefined;
               const prompt = LEAN_SYSTEM_PROMPT;
-              return injectSystemPrompt(event, prompt);
+              injectSystemPrompt(event, prompt);
+              return undefined;
             }]);
           };
         }

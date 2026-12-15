@@ -247,8 +247,9 @@ test("compress declaration stays constant and no dedicated-model rule is injecte
   createLeanAcpExtension(upstream)(pi);
   assert.equal(getTool(pi, "compress").description, "Replace consumed conversation ranges with self-contained summaries using mNNNNN or bN refs.");
   const [hook] = pi.handlers.get("before_agent_start");
-  const prompt = (await hook({ systemPrompt: "base prompt" })).systemPrompt;
-  assert.doesNotMatch(prompt, /dedicated model/i);
+  const options = { sections: {} };
+  assert.equal(await hook({ systemPrompt: "base prompt", systemPromptOptions: options }), undefined);
+  assert.doesNotMatch(options.sections.acp_context, /dedicated model/i);
 });
 
 test("routes all four low-frequency operations with original args and execution context", async () => {
@@ -344,14 +345,16 @@ test("invalid facade args fail locally with an on-demand help hint", async () =>
   assert.equal(executions.count, 0);
 });
 
-test("suppresses the upstream prompt and keeps only the resident pre-call rules (legacy host)", async () => {
+test("suppresses the upstream prompt and keeps only the resident pre-call rules", async () => {
   const pi = createPi();
   createLeanAcpExtension(fakeUpstream())(pi);
   const hooks = pi.handlers.get("before_agent_start");
   assert.equal(hooks.length, 1);
-  const result = await hooks[0]({ systemPrompt: "base prompt" });
-  const prompt = result.systemPrompt;
-  assert.match(prompt, /^base prompt\n\nACP context management\n/);
+  const options = { sections: {} };
+  const result = await hooks[0]({ systemPrompt: "base prompt", systemPromptOptions: options });
+  assert.equal(result, undefined, "never return systemPrompt (would set forceSystemPrompt)");
+  const prompt = options.sections.acp_context;
+  assert.match(prompt, /^ACP context management\n/);
   assert.match(prompt, /hidden <acp> refs such as m00123\. Never echo the XML tags/);
   assert.match(prompt, /Compress only consumed history .*never active work, important user intent, or protected outputs/);
   assert.match(prompt, /Fold all ranges in one compress call/, "one fold per batch: each call re-pays the cache");
@@ -384,21 +387,19 @@ test("pi 1.x: injects a named prompt section instead of forcing the whole prompt
   assert.deepEqual(Object.keys(options.sections), ["other", "acp_context"], "idempotent per turn");
 
   const forced = { systemPrompt: "forced by another extension", systemPromptOptions: { forceSystemPrompt: "forced by another extension", sections: {} } };
-  const result = await hook(forced);
-  assert.match(result.systemPrompt, /^forced by another extension\n\nACP context management/);
+  assert.equal(await hook(forced), undefined);
+  assert.match(forced.systemPromptOptions.forceSystemPrompt, /^forced by another extension\n\nACP context management/);
   assert.deepEqual(forced.systemPromptOptions.sections, {});
+  await hook(forced);
+  assert.equal(forced.systemPromptOptions.forceSystemPrompt.match(/ACP context management/g).length, 1, "idempotent");
 });
 
-test("pi 0.83-0.85: options are passed but sections are never rendered, so compose the prompt", async () => {
+test("host without systemPromptOptions gets no resident prompt (no fallback)", async () => {
   const pi = createPi();
   createLeanAcpExtension(fakeUpstream())(pi);
   const [hook] = pi.handlers.get("before_agent_start");
-  for (const options of [{}, { sections: { other: "kept" } }]) {
-    const before = structuredClone(options);
-    const result = await hook({ systemPrompt: "base prompt", systemPromptOptions: options });
-    assert.match(result.systemPrompt, /^base prompt\n\nACP context management/);
-    assert.deepEqual(options, before, "no dead section left behind");
-  }
+  assert.equal(await hook({ systemPrompt: "base prompt" }), undefined);
+  assert.equal(await hook({ systemPrompt: ["segment a", "segment b"] }), undefined);
 });
 
 test("runs the upstream prompt hook for its side effects; a refused host gets no prompt", async () => {
@@ -413,10 +414,12 @@ test("runs the upstream prompt hook for its side effects; a refused host gets no
   const pi = createPi();
   createLeanAcpExtension(upstream)(pi);
   const [hook] = pi.handlers.get("before_agent_start");
-  const result = await hook({ systemPrompt: "base prompt" }, "CTX");
+  const liveOptions = { sections: {} };
+  const result = await hook({ systemPrompt: "base prompt", systemPromptOptions: liveOptions }, "CTX");
   assert.deepEqual(seen, ["CTX"], "upstream handler runs with the event context");
-  assert.match(result.systemPrompt, /ACP context management/);
-  assert.doesNotMatch(result.systemPrompt, /upstream prompt must be suppressed/);
+  assert.equal(result, undefined);
+  assert.match(liveOptions.sections.acp_context, /ACP context management/);
+  assert.doesNotMatch(liveOptions.sections.acp_context, /upstream prompt must be suppressed/);
 
   refused = true;
   const options = { sections: {} };
