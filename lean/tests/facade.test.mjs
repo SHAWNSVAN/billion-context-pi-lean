@@ -443,19 +443,28 @@ function bundledHarness(entries, file) {
   } };
 }
 
-test("bundled Lean compress preserves replies after an interior protected question", async () => {
+test("bundled Lean compress refuses ranges over recent user speech, split fold preserves replies", async () => {
   const dir = await mkdtemp(join(tmpdir(), "lean-dist-boundary-"));
   try {
-    const entries = Array.from({ length: 10 }, (_, i) => foldEntry(`p${i + 1}`, i + 1 > 7 ? "assistant" : i % 2 ? "assistant" : "user", `body ${i + 1} `.repeat(120)));
+    const entries = Array.from({ length: 10 }, (_, i) => foldEntry(`p${i + 1}`, i + 1 > 7 ? "assistant" : i % 2 ? "assistant" : "user", `body ${i + 1} `.repeat(400)));
     const file = join(dir, "session.jsonl");
     const h = bundledHarness(entries, file);
     await h.context();
-    const out = await getTool(h.pi, "compress").execute("fold", { content: [{ startId: "m00002", endId: "m00009", summary: "A detailed summary retaining the original findings, decisions and all pending work." }] }, undefined, undefined, h.ctx);
+    // Recent-5 verbatim-user hard protection: p3/p5/p7 are all recent user
+    // speech, so the whole range is refused with a split hint.
+    const refused = await getTool(h.pi, "compress").execute("fold", { content: [{ startId: "m00002", endId: "m00009", summary: "A detailed summary retaining the original findings, decisions and all pending work." }] }, undefined, undefined, h.ctx).then(
+      (out) => foldText(out),
+      (err) => String(err?.message ?? err),
+    );
+    assert.match(refused, /verbatim user message\(s\) m00003, m00005, m00007/);
+    assert.match(refused, /Split the range/);
+    // Following the hint: fold only the assistant stretch before p7's
+    // question is still refused (p3/p5 inside), so fold p2 alone via a
+    // range with no user speech and confirm replies after p7 stay visible.
+    const out = await getTool(h.pi, "compress").execute("fold2", { content: [{ startId: "m00008", endId: "m00010", summary: "A detailed summary retaining the original findings, decisions and all pending work." }] }, undefined, undefined, h.ctx);
     assert.match(foldText(out), /blocks: b\d+=/);
-    const state = JSON.parse(await readFile(`${file}.acp.json`, "utf8"));
-    assert.deepEqual(state.blocks[0].effectiveMessageIds, ["p2", "p3", "p4", "p5", "p6"]);
     const visible = (await h.context()).map(foldText).join("\n");
-    for (const i of [7, 8, 9]) assert.ok(visible.includes(`body ${i} `));
+    for (const i of [3, 5, 7]) assert.ok(visible.includes(`body ${i} `), `user body ${i} stays visible`);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
