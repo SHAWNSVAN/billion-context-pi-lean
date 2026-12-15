@@ -12,12 +12,13 @@ type AgentMessage = SessionMessageEntry["message"];
 /** Phase 1: rewrite persisted history only. No nudge or live-only host tail may
  * enter this phase: a synthetic user message would falsely close an in-flight
  * compress round (#348). Rebuilds never modify the persisted entry objects. */
-export function prepareHistoryForSend({ messages, blocks, entries, reasoningDrop, degenerationGuard }: {
+export function prepareHistoryForSend({ messages, blocks, entries, reasoningDrop, degenerationGuard, reanchor }: {
   messages: CoreMessage[];
   blocks: CompressionBlock[];
   entries: SessionEntry[];
   reasoningDrop: CompressReasoningConfig;
   degenerationGuard?: boolean | DegenerationGuardConfig;
+  reanchor?: string | null;
 }) {
   const originals = new Map<string, AgentMessage>();
   for (const entry of entries) {
@@ -34,7 +35,7 @@ export function prepareHistoryForSend({ messages, blocks, entries, reasoningDrop
   }
   // Lean drops acp_summary_ messages: their full text lives in the matching
   // compress-call arguments, replacing the kernel's 200-character stub.
-  const rebuilt = inlineBlockSummaries(coreOutToAgentMessages(messages, originals), blocks);
+  const rebuilt = inlineBlockSummaries(coreOutToAgentMessages(messages, originals), blocks, reanchor);
   const withoutThinking = dropCompressReasoning(rebuilt, reasoningDrop);
   const droppedThinkingChars = withoutThinking === rebuilt ? 0 : countThinkingChars(rebuilt) - countThinkingChars(withoutThinking);
   const cfg = resolveDegenerationGuard(degenerationGuard);

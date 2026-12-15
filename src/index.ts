@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import type { NudgeDecision, CompressionBlock, Prompts } from "acp-kernel";
 import { renderNudgeText, resolvePrompts, defaultPrompts, viableRanges } from "acp-kernel";
 import { resolveCompress, type AdapterConfig } from "./config.js";
+import { resolveReanchor } from "./reanchor.js";
 import { createRuntime, type AcpRuntime } from "./runtime.js";
 import { makeCompressTool, isCompressSuccessText, isCompressNoopText } from "./compress-tool.js";
 import { makeDecompressTool } from "./decompress-tool.js";
@@ -545,6 +546,7 @@ function wireContextTransform(pi: ExtensionAPI, runtime: AcpRuntime, standDownIf
     const history = prepareHistoryForSend({
       messages: turn.messages, blocks: turn.state.blocks, entries, reasoningDrop,
       degenerationGuard: runtime.adapter.degenerationGuard,
+      reanchor: resolveReanchor(resolveCompress(runtime.adapter.compress, ctx.model?.provider, ctx.model?.id).reanchor),
     });
     let rebuilt = history.messages;
     if (history.droppedThinkingChars > 0) {

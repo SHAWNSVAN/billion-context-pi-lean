@@ -40,6 +40,14 @@ small. So, for large windows (≥500K):
   cost and fidelity loss. The main model writes summaries itself; an old
   `compressionModelId` key in `acp.json` is ignored. Idle compact is kept.
 
+- **Post-fold re-anchor**: the newest active block's summary carries one
+  appended line at render time telling the model to re-read the current
+  Unit/task file and check `git status` before continuing from folded
+  context (summaries are reference only; files win). Config:
+  `compress.reanchor` — unset = default line, `""` = off, other string =
+  custom. Stored summaries are never modified, so re-folding cannot stack
+  copies; zero resident cost.
+
 Everything else is upstream lean behavior, including hand-picked upstream
 fixes; see [CHANGELOG.md](CHANGELOG.md) for this fork's entries.
 

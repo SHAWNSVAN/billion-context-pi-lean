@@ -38,6 +38,11 @@ v0.1.83（ACP 压缩引擎）→
   `acp.json` 里旧的 `compressionModelId` 按未知键忽略。
   Idle compact 保留。
 
+- **折叠重锚**：最新活跃 block 的摘要在渲染时尾部追加一行，提醒模型
+  继续前先重读当前 Unit/任务文件并核对 git status（摘要只作参考，
+  以文件为准）。配置 `compress.reanchor`：不写 = 默认行，`""` = 关闭，
+  其他字符串 = 自定义。存量摘要不改写，再折叠不会叠加；零常驻成本。
+
 其余均为上游 lean 行为（含手工挑选的上游修复）；
 本 fork 的变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 

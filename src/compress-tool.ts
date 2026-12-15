@@ -17,6 +17,7 @@ import { applyToolPromptOverrides, type ToolPromptOverrides } from "./surface.js
 import { parseCompressArgs, resolveBlockSpan, viableRanges, formatRanges, type CompressionBlock, type CompressionState, type CompressParseDiagnostics, type NudgeDecision } from "acp-kernel";
 import { countUnicodeEscapes, findUnverifiableUserQuote, sanitizeSummary } from "./summary-sanitize.js";
 import { assertNotAborted } from "./abort.js";
+import { appendReanchor } from "./reanchor.js";
 import { PROXY_STAND_DOWN_MESSAGE } from "./proxy-detect.js";
 
 function formatK(n: number): string {
@@ -700,7 +701,13 @@ const RANGE_KEYS = ["startId", "endId", "startRef", "endRef", "messageId", "summ
 export function inlineBlockSummaries(
   messages: AgentMessage[],
   blocks: readonly CompressionBlock[],
+  reanchor?: string | null,
 ): AgentMessage[] {
+  // Re-anchor rides only the newest active block: one line per folded
+  // context, however many blocks are active. Blocks are in creation order.
+  const newest = reanchor
+    ? [...blocks].reverse().find((b) => b.active && b.compressCallId)
+    : undefined;
   const byCall = new Map<string, CompressionBlock[]>();
   for (const block of blocks) {
     if (!block.active || !block.compressCallId) continue;
@@ -720,7 +727,7 @@ export function inlineBlockSummaries(
       if (call.type !== "toolCall" || call.name !== "compress" || !call.id) return part;
       const owned = byCall.get(call.id);
       if (!owned) return part;
-      const args = withBlockSummaries(call.arguments, owned);
+      const args = withBlockSummaries(call.arguments, owned, newest && reanchor ? { blockId: newest.blockId, text: reanchor } : undefined);
       if (args === null) return part;
       changed = true;
       return { ...call, arguments: args };
@@ -732,7 +739,7 @@ export function inlineBlockSummaries(
   return changedAny ? out : messages;
 }
 
-function withBlockSummaries(args: unknown, owned: CompressionBlock[]): Record<string, unknown> | null {
+function withBlockSummaries(args: unknown, owned: CompressionBlock[], reanchor?: { blockId: string; text: string }): Record<string, unknown> | null {
   if (!args || typeof args !== "object" || Array.isArray(args)) return null;
   const ranges = normalizeRanges(args as CompressArgs);
   if (typeof ranges === "string" || ranges.length === 0) return null;
@@ -741,7 +748,7 @@ function withBlockSummaries(args: unknown, owned: CompressionBlock[]): Record<st
   const entries: RangeEntry[] = [];
   for (const r of ranges) {
     const block = owned.find((b) => b.startRef === r.startId && b.endRef === r.endId) ?? sole;
-    if (block) entries.push({ ...r, summary: block.summary });
+    if (block) entries.push({ ...r, summary: reanchor && block.blockId === reanchor.blockId ? appendReanchor(block.summary, reanchor.text) : block.summary });
   }
   if (entries.length === 0) return null;
 
