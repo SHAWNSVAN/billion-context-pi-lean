@@ -2,7 +2,7 @@ import {
   SIDECAR_SCHEMA_VERSION,
   __export,
   sidecarProducer
-} from "./chunk-2JDUNOKK.js";
+} from "./chunk-CKJ7ERWH.js";
 
 // src/config-dir.ts
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
@@ -21092,7 +21092,7 @@ function resolveActivePack(adapter, cwd, provider, modelId, resolver) {
 }
 var HOST_VERSION = (() => {
   try {
-    return "0.5.2";
+    return "0.6.0";
   } catch {
     return "dev";
   }
@@ -21324,12 +21324,15 @@ function foldEvents(state) {
     firstFoldStartTokens: prefixBefore(b2.startRef)
   }));
 }
-async function cacheReportText(runtime, ctx, detail = "summary") {
+async function cacheReportText(runtime, ctx, detail = "summary", prefixShapes) {
   const { state, entries } = await runtime.stateFor(ctx);
   const report = buildCacheReport(cacheSamples(entries), foldEvents(state));
-  return formatCacheReport(report, ctx.sessionManager.getSessionId(), { detail });
+  const text = formatCacheReport(report, ctx.sessionManager.getSessionId(), { detail });
+  const shape = prefixShapes?.report(ctx.sessionManager.getSessionId());
+  return shape ? `${text}
+${shape}` : text;
 }
-function makeCacheTool(runtime, overrides) {
+function makeCacheTool(runtime, overrides, prefixShapes) {
   return applyToolPromptOverrides({
     name: "acp_cache",
     label: "ACP Cache Report",
@@ -21343,7 +21346,7 @@ function makeCacheTool(runtime, overrides) {
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       if (runtime.refused) return { details: void 0, content: [{ type: "text", text: runtime.refusalMessage ?? PROXY_STAND_DOWN_MESSAGE }] };
       try {
-        const text = await cacheReportText(runtime, ctx, params.detail === "full" ? "full" : "summary");
+        const text = await cacheReportText(runtime, ctx, params.detail === "full" ? "full" : "summary", prefixShapes);
         return { details: void 0, content: [{ type: "text", text }] };
       } catch (e) {
         logThrow("cache", e, { sid: ctx.sessionManager.getSessionId() });
@@ -21352,6 +21355,82 @@ function makeCacheTool(runtime, overrides) {
     }
   }, overrides);
 }
+
+// src/prefix-shape.ts
+import { createHash as createHash4 } from "crypto";
+var shortHash = (text) => createHash4("sha256").update(text).digest("hex").slice(0, 8);
+function stableStringify(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  const obj2 = value;
+  const keys = Object.keys(obj2).sort();
+  return `{${keys.map((k2) => `${JSON.stringify(k2)}:${stableStringify(obj2[k2])}`).join(",")}}`;
+}
+function capturePrefixShape(input) {
+  const tools = [...input.tools].sort((a, b2) => a.name.localeCompare(b2.name)).map((t) => stableStringify({
+    name: t.name,
+    description: t.description ?? "",
+    parameters: t.parameters ?? null,
+    promptGuidelines: t.promptGuidelines ?? []
+  })).join("\n");
+  const history = [...input.blocks].sort((a, b2) => a.blockId.localeCompare(b2.blockId)).map((b2) => `${b2.blockId}:${b2.active ? 1 : 0}:${String(b2.generation ?? "")}:${shortHash(b2.summary ?? "")}`).join("\n");
+  return {
+    systemHash: shortHash(input.system),
+    toolsHash: shortHash(tools),
+    historyHash: shortHash(history),
+    toolCount: input.tools.length,
+    activeBlocks: input.blocks.filter((b2) => b2.active).length
+  };
+}
+function diffPrefixShape(prev, cur) {
+  const causes = [];
+  if (prev.systemHash !== cur.systemHash) causes.push("system");
+  if (prev.toolsHash !== cur.toolsHash) causes.push("tools");
+  if (prev.historyHash !== cur.historyHash) causes.push("history");
+  return causes;
+}
+var PrefixShapeTracker = class {
+  sessions = /* @__PURE__ */ new Map();
+  observe(sid, shape, at = Date.now()) {
+    const prev = this.sessions.get(sid);
+    if (!prev) {
+      this.sessions.set(sid, {
+        shape,
+        turns: 1,
+        counts: { system: 0, tools: 0, history: 0 },
+        lastChangeAt: null,
+        lastCauses: []
+      });
+      return [];
+    }
+    const causes = diffPrefixShape(prev.shape, shape);
+    prev.shape = shape;
+    prev.turns++;
+    if (causes.length > 0) {
+      for (const c of causes) prev.counts[c]++;
+      prev.lastChangeAt = at;
+      prev.lastCauses = causes;
+    }
+    return causes;
+  }
+  report(sid) {
+    const s = this.sessions.get(sid);
+    if (!s) return null;
+    const { shape } = s;
+    const lines = [
+      `Prefix shape: turns=${s.turns} system=${shape.systemHash} tools=${shape.toolsHash} (${shape.toolCount} active) history=${shape.historyHash} (${shape.activeBlocks} active blocks)`
+    ];
+    if (s.lastChangeAt === null) {
+      lines.push("Prefix changes: none observed \u2014 residual miss is TTL/upstream eviction or new content, not a wire rewrite.");
+    } else {
+      const when = new Date(s.lastChangeAt).toISOString().slice(11, 19);
+      lines.push(
+        `Prefix changes: system\xD7${s.counts.system} tools\xD7${s.counts.tools} history\xD7${s.counts.history}; last ${when} UTC (${s.lastCauses.join("+")}) \u2014 residual miss on the turn after a change is that wire rewrite; with no change since, residual is TTL/upstream or new content.`
+      );
+    }
+    return lines.join("\n");
+  }
+};
 
 // src/rule-tool.ts
 var RuleParams = typebox_exports.Object({
@@ -21917,7 +21996,7 @@ async function statusReport(runtime, ctx) {
   const sessionTokens = !anchorStale && realUsage?.tokens && realUsage.tokens > 0 ? realUsage.tokens : defaultCountTokens(coreMessages.map((m2) => m2.text ?? "").join("\n")) + imageTokensTotal + thinkingTokensTotal;
   const viewTokens = adjustedTokenCount(runtime.core, coreMessages, state, config, sentTokens, imageTokens, fixedTokens);
   const turn = runtime.core.processTurn({ messages: coreMessages, state: structuredClone(state), config, tokenCount: displayTokenCount(viewTokens, measurement) });
-  const versionStr = "0.5.2" ? `billion-context-pi@${"0.5.2"} \xB7 pack: ${resolveSurfaceMeta(runtime.adapter, ctx?.cwd ?? process.cwd(), ctx?.model?.provider, ctx?.model?.id).pack}` : void 0;
+  const versionStr = "0.6.0" ? `billion-context-pi@${"0.6.0"} \xB7 pack: ${resolveSurfaceMeta(runtime.adapter, ctx?.cwd ?? process.cwd(), ctx?.model?.provider, ctx?.model?.id).pack}` : void 0;
   const text = buildStatusPanel({
     version: versionStr,
     tokenCount: sessionTokens,
@@ -22335,7 +22414,7 @@ function applyFoldAnchor(body, startRef, mode = "text") {
 }
 
 // src/tool-guardrails.ts
-import { createHash as createHash4 } from "crypto";
+import { createHash as createHash5 } from "crypto";
 import {
   isBashToolResult
 } from "@earendil-works/pi-coding-agent";
@@ -22386,7 +22465,7 @@ function canonicalStringify(value) {
 function repetitionFingerprint(toolName, input) {
   const payload = `${toolName}\0${canonicalStringify(input ?? {})}`;
   try {
-    return createHash4("sha1").update(payload).digest("hex");
+    return createHash5("sha1").update(payload).digest("hex");
   } catch {
     return `unhashable:${toolName}`;
   }
@@ -23089,7 +23168,8 @@ function createAcpExtension(adapter = {}) {
     wireSessionLifecycle(pi, runtime, standDownIfProxied);
     wireBeforeProviderRequest(pi, runtime, standDownIfProxied);
     const idle = wireIdleCompact(pi, runtime);
-    wireContextTransform(pi, runtime, standDownIfProxied, idle);
+    const prefixShapes = new PrefixShapeTracker();
+    wireContextTransform(pi, runtime, standDownIfProxied, idle, prefixShapes);
     wireSystemPrompt(pi, runtime);
     wireToolGuardrails(pi, runtime);
     wireOverflowSelfHeal(pi, runtime);
@@ -23099,7 +23179,7 @@ function createAcpExtension(adapter = {}) {
     pi.registerTool(makeDecompressTool(runtime, toolSurface.decompress));
     pi.registerTool(makeSearchTool(runtime, toolSurface.search_context));
     pi.registerTool(makeStatusTool(runtime, toolSurface.acp_status));
-    pi.registerTool(makeCacheTool(runtime, toolSurface.acp_cache));
+    pi.registerTool(makeCacheTool(runtime, toolSurface.acp_cache, prefixShapes));
     for (const { name, options } of [...makeCommands(runtime, pi), makeConfigCommand(runtime, idle)]) {
       pi.registerCommand(name, options);
     }
@@ -23147,7 +23227,7 @@ function wireSessionLifecycle(pi, runtime, standDownIfProxied) {
     const sid = ctx.sessionManager.getSessionId();
     forgetFoldAnchor(sid);
     const modelInfo = ctx.model;
-    logInfo("session", { event: "start", sid, cwd: ctx.cwd, debug: runtime.adapter.debug ?? null, version: true ? "0.5.2" : null, model: modelInfo?.id ?? null, modelApi: modelInfo?.api ?? null, contextWindow: modelInfo?.contextWindow ?? null });
+    logInfo("session", { event: "start", sid, cwd: ctx.cwd, debug: runtime.adapter.debug ?? null, version: true ? "0.6.0" : null, model: modelInfo?.id ?? null, modelApi: modelInfo?.api ?? null, contextWindow: modelInfo?.contextWindow ?? null });
     try {
       await runtime.reloadConfig(ctx.cwd);
     } catch (e) {
@@ -23213,7 +23293,7 @@ function wireBeforeProviderRequest(pi, runtime, standDownIfProxied) {
     return body;
   });
 }
-function wireContextTransform(pi, runtime, standDownIfProxied, idle) {
+function wireContextTransform(pi, runtime, standDownIfProxied, idle, prefixShapes) {
   pi.on("context", async (event, ctx) => {
     if (runtime.refused) return;
     if (standDownIfProxied(ctx)) return;
@@ -23223,6 +23303,16 @@ function wireContextTransform(pi, runtime, standDownIfProxied, idle) {
       await runtime.reloadConfig(ctx.cwd);
       const modelId = ctx.model?.id ?? "default";
       const { state, coreMessages, entries } = await runtime.stateFor(ctx);
+      try {
+        const active = new Set(pi.getActiveTools?.() ?? []);
+        const tools = (pi.getAllTools?.() ?? []).filter((t) => active.size === 0 || active.has(t.name));
+        prefixShapes?.observe(sid, capturePrefixShape({
+          system: ctx.getSystemPrompt?.() ?? "",
+          tools,
+          blocks: state.blocks
+        }));
+      } catch {
+      }
       const measurement = measureTurnInputs(runtime, ctx, { state, coreMessages, entries });
       const { config, fullWindow, systemPromptTokens, imageTokens, fixedTokens, sentTokens, realUsage, realPromptTokens, predates, hostFloor } = measurement;
       const ov = runtime.overflowFor(sid);

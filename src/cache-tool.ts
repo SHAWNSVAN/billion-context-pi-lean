@@ -4,6 +4,7 @@ import type { AcpRuntime } from "./runtime.js";
 import { applyToolPromptOverrides, type ToolPromptOverrides } from "./surface.js";
 import { buildCacheReport, defaultCountTokens, formatCacheReport, type CacheSample, type CompressionState, type FoldEvent } from "acp-kernel";
 import { logThrow } from "./log.js";
+import type { PrefixShapeTracker } from "./prefix-shape.js";
 import { PROXY_STAND_DOWN_MESSAGE } from "./proxy-detect.js";
 
 const CacheParams = Type.Object({
@@ -57,13 +58,15 @@ function foldEvents(state: CompressionState): FoldEvent[] {
   }));
 }
 
-export async function cacheReportText(runtime: AcpRuntime, ctx: ExtensionContext, detail: "summary" | "full" = "summary"): Promise<string> {
+export async function cacheReportText(runtime: AcpRuntime, ctx: ExtensionContext, detail: "summary" | "full" = "summary", prefixShapes?: PrefixShapeTracker): Promise<string> {
   const { state, entries } = await runtime.stateFor(ctx);
   const report = buildCacheReport(cacheSamples(entries), foldEvents(state));
-  return formatCacheReport(report, ctx.sessionManager.getSessionId(), { detail });
+  const text = formatCacheReport(report, ctx.sessionManager.getSessionId(), { detail });
+  const shape = prefixShapes?.report(ctx.sessionManager.getSessionId());
+  return shape ? `${text}\n${shape}` : text;
 }
 
-export function makeCacheTool(runtime: AcpRuntime, overrides?: ToolPromptOverrides): ToolDefinition<typeof CacheParams> {
+export function makeCacheTool(runtime: AcpRuntime, overrides?: ToolPromptOverrides, prefixShapes?: PrefixShapeTracker): ToolDefinition<typeof CacheParams> {
   return applyToolPromptOverrides({
     name: "acp_cache",
     label: "ACP Cache Report",
@@ -78,7 +81,7 @@ export function makeCacheTool(runtime: AcpRuntime, overrides?: ToolPromptOverrid
     async execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<AgentToolResult<unknown>> {
       if (runtime.refused) return { details: undefined, content: [{ type: "text", text: runtime.refusalMessage ?? PROXY_STAND_DOWN_MESSAGE }] };
       try {
-        const text = await cacheReportText(runtime, ctx, params.detail === "full" ? "full" : "summary");
+        const text = await cacheReportText(runtime, ctx, params.detail === "full" ? "full" : "summary", prefixShapes);
         return { details: undefined, content: [{ type: "text", text }] };
       } catch (e) {
         logThrow("cache", e, { sid: ctx.sessionManager.getSessionId() });

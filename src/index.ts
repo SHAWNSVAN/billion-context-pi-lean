@@ -18,6 +18,7 @@ import { makeDecompressTool } from "./decompress-tool.js";
 import { makeSearchTool } from "./search-tool.js";
 import { makeStatusTool } from "./status-tool.js";
 import { makeCacheTool } from "./cache-tool.js";
+import { capturePrefixShape, PrefixShapeTracker } from "./prefix-shape.js";
 import { makeRuleTool } from "./rule-tool.js";
 import { makeCommands } from "./commands.js";
 import { mergeSurface, readToolSurfaceWithPacks, resolveActivePack, resolvePackName, surfaceMetaOf } from "./prompt-pack.js";
@@ -128,7 +129,8 @@ export function createAcpExtension(adapter: AdapterConfig = {}): ExtensionFactor
     // After the strip-images hook so its before_provider_request handler stays
     // first; wireContextTransform registers only "context", so moving it is safe.
     const idle = wireIdleCompact(pi, runtime);
-    wireContextTransform(pi, runtime, standDownIfProxied, idle);
+    const prefixShapes = new PrefixShapeTracker();
+    wireContextTransform(pi, runtime, standDownIfProxied, idle, prefixShapes);
     wireSystemPrompt(pi, runtime);
     wireToolGuardrails(pi, runtime);
     wireOverflowSelfHeal(pi, runtime);
@@ -138,7 +140,7 @@ export function createAcpExtension(adapter: AdapterConfig = {}): ExtensionFactor
     pi.registerTool(makeDecompressTool(runtime, toolSurface.decompress));
     pi.registerTool(makeSearchTool(runtime, toolSurface.search_context));
     pi.registerTool(makeStatusTool(runtime, toolSurface.acp_status));
-    pi.registerTool(makeCacheTool(runtime, toolSurface.acp_cache));
+    pi.registerTool(makeCacheTool(runtime, toolSurface.acp_cache, prefixShapes));
     for (const { name, options } of [...makeCommands(runtime, pi), makeConfigCommand(runtime, idle)]) {
       pi.registerCommand(name, options);
     }
@@ -285,7 +287,7 @@ function wireBeforeProviderRequest(pi: ExtensionAPI, runtime: AcpRuntime, standD
 // The core integration: Pi's `context` event fires before every LLM call with the
 // messages about to be sent. We run acp-kernel's processTurn (prune + ref-tag +
 // nudge decision) and return the transformed AgentMessage[].
-function wireContextTransform(pi: ExtensionAPI, runtime: AcpRuntime, standDownIfProxied: (ctx: ExtensionContext) => boolean, idle?: IdleCompactHandle): void {
+function wireContextTransform(pi: ExtensionAPI, runtime: AcpRuntime, standDownIfProxied: (ctx: ExtensionContext) => boolean, idle?: IdleCompactHandle, prefixShapes?: PrefixShapeTracker): void {
   pi.on("context", async (event, ctx) => {
     // Stood down for the proxy: leave the context completely
     // untouched — no ref tags, no compression, no nudge. Returning undefined
@@ -300,6 +302,17 @@ function wireContextTransform(pi: ExtensionAPI, runtime: AcpRuntime, standDownIf
       await runtime.reloadConfig(ctx.cwd);
       const modelId = (ctx.model as { id?: string } | undefined)?.id ?? "default";
       const { state, coreMessages, entries } = await runtime.stateFor(ctx);
+      // Prefix-shape snapshot for cache-miss attribution (diagnostics only,
+      // best-effort: a shape failure must never break the turn).
+      try {
+        const active = new Set(pi.getActiveTools?.() ?? []);
+        const tools = (pi.getAllTools?.() ?? []).filter((t) => active.size === 0 || active.has(t.name));
+        prefixShapes?.observe(sid, capturePrefixShape({
+          system: ctx.getSystemPrompt?.() ?? "",
+          tools,
+          blocks: state.blocks,
+        }));
+      } catch { /* attribution is optional */ }
       const measurement = measureTurnInputs(runtime, ctx, { state, coreMessages, entries });
       const { config, fullWindow, systemPromptTokens, imageTokens, fixedTokens, sentTokens, realUsage, realPromptTokens, predates, hostFloor } = measurement;
       const ov = runtime.overflowFor(sid);

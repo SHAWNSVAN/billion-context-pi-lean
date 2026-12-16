@@ -3,6 +3,10 @@
 Only this fork's changes. Earlier history:
 [kunkun9527/billion-context-pi-lean](https://github.com/kunkun9527/billion-context-pi-lean/blob/main/CHANGELOG.md).
 
+## Unreleased
+
+- feat: prefix-shape cache-miss attribution in the `acp_cache` report — per-turn short hashes of system prompt, active tool set, and fold-block state, diffed against the previous turn, so the report's residual miss can be told apart as a named wire rewrite (system/tools/history changed) vs TTL/upstream eviction. Diagnostics only; no prompt or tool-surface change.
+
 ## 0.6.0 (2026-12-16)
 
 - feat: the 5 most recent verbatim user messages are never folded (provenance hard reject; host-injected custom messages and older user speech still fold). Ranges hitting them are refused whole with a split hint; recommended ranges route around them.
